@@ -2,7 +2,8 @@
   import { onMount } from "svelte";
   import {
     detectInstalls, listMods, inTauri, gameRunning, setModActive, deleteMod, findConflicts, pickFolder, inspectFolder,
-    type GameInstall, type ModInfo, type Conflict,
+    getMeta, openStore, checkUpdates, updateMod, installFromFile, onStoreEvents,
+    type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
 
   const CUSTOM_KEY = "customFolders";
@@ -19,9 +20,14 @@
   let toast = $state("");
   let confirmDelete = $state<ModInfo | null>(null);
   let busy = $state<string | null>(null);
+  let meta = $state<Record<string, ModMeta>>({});
+  let updates = $state<Record<string, UpdateInfo>>({});
+  let checkingUpdates = $state(false);
+  let updating = $state<string | null>(null);
 
   const kindLabel = { native: "Linux nativ", proton: "Steam / Proton", windows: "Windows", custom: "Eigener Ordner" } as const;
-  const sourceLabel = { repo: "Repo", manual: "Manuell", unpacked: "Entpackt" } as const;
+  const sourceLabel = { repo: "Repo (Spiel)", manual: "Manuell", unpacked: "Entpackt" } as const;
+  const originLabel = { beamng: "beamng.com", modland: "Modland", other: "Web" } as const;
 
   let filtered = $derived(mods.filter((m) => m.name.toLowerCase().includes(query.toLowerCase())));
   let activeCount = $derived(mods.filter((m) => m.active !== false).length);
@@ -41,7 +47,7 @@
   async function refresh() {
     if (!selected) return;
     try {
-      mods = await listMods(selected.modsFolder);
+      [mods, meta] = await Promise.all([listMods(selected.modsFolder), getMeta(selected.modsFolder)]);
     } catch (e) {
       showToast(String(e));
       mods = [];
@@ -66,6 +72,7 @@
   async function select(gi: GameInstall) {
     selected = gi;
     conflicts = [];
+    updates = {};
     await refresh();
   }
 
@@ -110,6 +117,58 @@
     }
   }
 
+  async function runUpdateCheck() {
+    if (!selected || checkingUpdates) return;
+    checkingUpdates = true;
+    try {
+      const list = await checkUpdates(selected.modsFolder);
+      updates = Object.fromEntries(list.map((u) => [u.fileName, u]));
+      showToast(list.length ? `${list.length} Update(s) verfügbar.` : "Alles aktuell. Zumindest das.");
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      checkingUpdates = false;
+    }
+  }
+
+  async function doUpdate(m: ModInfo) {
+    if (!selected || updating) return;
+    updating = m.fileName;
+    try {
+      await updateMod(selected.modsFolder, m.fileName);
+      const { [m.fileName]: _, ...rest } = updates;
+      updates = rest;
+      showToast(`${m.name} ist aktualisiert.`);
+      await refresh();
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      updating = null;
+    }
+  }
+
+  async function store(site: "beamng" | "modland", url?: string) {
+    if (!selected) return showToast("Erst links eine Installation auswählen.");
+    try {
+      await openStore(site, selected.modsFolder, url);
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
+
+  async function installZip() {
+    if (!selected) return;
+    try {
+      const files = await installFromFile(selected.modsFolder);
+      if (files) {
+        showToast(`Installiert: ${files.join(", ")}`);
+        await refresh();
+      }
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
+
   function removeCustom(gi: GameInstall) {
     const saved: string[] = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "[]");
     localStorage.setItem(CUSTOM_KEY, JSON.stringify(saved.filter((p) => p !== gi.userFolder)));
@@ -139,7 +198,15 @@
     const poll = async () => (running = await gameRunning().catch(() => false));
     poll();
     const t = setInterval(poll, 4000);
-    return () => clearInterval(t);
+    let unlisten = () => {};
+    onStoreEvents(
+      (ev) => {
+        showToast(ev.message);
+        if (ev.ok && selected?.modsFolder === ev.modsFolder) refresh();
+      },
+      (msg) => showToast(msg),
+    ).then((u) => (unlisten = u));
+    return () => (clearInterval(t), unlisten());
   });
 </script>
 
@@ -173,6 +240,17 @@
     {#if inTauri}
       <button class="ghost" onclick={addFolder}>+ Ordner wählen</button>
     {/if}
+
+    <p class="section spaced">Mods finden</p>
+    <button class="store-btn" onclick={() => store("beamng")}>
+      <span class="kind">BeamNG-Repo</span><span class="path">offizielle Seite, Download = Installation</span>
+    </button>
+    <button class="store-btn" onclick={() => store("modland")}>
+      <span class="kind">Modland</span><span class="path">Download = Installation</span>
+    </button>
+    {#if inTauri}
+      <button class="ghost" onclick={installZip}>Zip-Datei installieren …</button>
+    {/if}
   </aside>
 
   <main class="glass content">
@@ -184,6 +262,9 @@
       </div>
       <div class="actions">
         <input class="search" placeholder="Suchen …" bind:value={query} />
+        <button class="ghost" title="Mods von beamng.com auf neue Versionen prüfen" disabled={checkingUpdates} onclick={runUpdateCheck}>
+          {checkingUpdates ? "Prüfe …" : "Updates prüfen"}
+        </button>
         <button class="ghost icon" title="Neu laden" onclick={refresh}>↻</button>
       </div>
     </header>
@@ -216,8 +297,19 @@
               {#if conflictNames.has(m.name)}
                 <button class="conflict-tag" onclick={() => (tab = "conflicts")} title="Konflikt mit anderem Mod">Konflikt</button>
               {/if}
+              {#if updates[m.fileName]}
+                <button class="update-tag" disabled={updating !== null || running} onclick={() => doUpdate(m)} title="Neue Version installieren">
+                  {updating === m.fileName ? "Lädt …" : "Update"}
+                </button>
+              {/if}
             </span>
-            <span class="badge {m.source}">{sourceLabel[m.source]}</span>
+            {#if meta[m.fileName]}
+              {@const mm = meta[m.fileName]}
+              <button class="badge origin {mm.origin}" title={mm.pageUrl ? "Seite öffnen" : ""} disabled={!mm.pageUrl}
+                onclick={() => mm.pageUrl && store(mm.origin === "modland" ? "modland" : "beamng", mm.pageUrl)}>{originLabel[mm.origin]} ↗</button>
+            {:else}
+              <span class="badge {m.source}">{sourceLabel[m.source]}</span>
+            {/if}
             <span class="size">{size(m.sizeBytes)}</span>
             <button class="ghost icon del" title="Löschen" disabled={running} onclick={() => (confirmDelete = m)}>🗑</button>
           </li>
@@ -313,7 +405,7 @@
   .path { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .warn { font-size: 0.72rem; color: #ffc46b; }
 
-  .ghost { background: rgba(255, 255, 255, 0.08); border: 1px solid var(--edge); border-radius: 999px; padding: 8px 14px; cursor: pointer; transition: background 0.2s; }
+  .ghost { white-space: nowrap; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--edge); border-radius: 999px; padding: 8px 14px; cursor: pointer; transition: background 0.2s; }
   .ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
   .ghost.icon { padding: 6px 10px; line-height: 1; }
   button:disabled { opacity: 0.4; cursor: not-allowed; }
@@ -326,7 +418,7 @@
   h2 { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
   .muted { color: var(--muted); margin: 2px 0 0; font-size: 0.85rem; }
   .fullpath { margin: 4px 0 0; font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, monospace; word-break: break-all; user-select: text; }
-  .search { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 9px 16px; color: inherit; font: inherit; width: 220px; outline: none; }
+  .search { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 9px 16px; color: inherit; font: inherit; width: 200px; outline: none; }
   .search::placeholder { color: var(--muted); }
   .search:focus { border-color: var(--accent); }
 
@@ -349,6 +441,14 @@
   .badge.repo { background: rgba(124, 196, 255, 0.22); }
   .badge.unpacked { background: rgba(255, 196, 107, 0.2); }
   .conflict-tag { font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; border: none; cursor: pointer; background: rgba(255, 138, 122, 0.28); color: #ffd0c8; }
+  .update-tag { font-size: 0.68rem; padding: 2px 10px; border-radius: 999px; border: none; cursor: pointer; background: rgba(78, 230, 165, 0.35); color: #d6ffee; }
+  .badge.origin { border: none; cursor: pointer; color: inherit; font: inherit; font-size: 0.72rem; }
+  .badge.origin:disabled { cursor: default; opacity: 1; }
+  .badge.beamng { background: rgba(255, 150, 80, 0.28); }
+  .badge.modland { background: rgba(170, 130, 255, 0.3); }
+  .section.spaced { margin-top: 22px; }
+  .store-btn { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); transition: background 0.2s; }
+  .store-btn:hover { background: rgba(255, 255, 255, 0.14); }
   .del { justify-self: end; background: transparent; border-color: transparent; }
   .del:hover:not(:disabled) { background: rgba(255, 138, 122, 0.2); }
   .empty { padding: 20px; text-align: center; }

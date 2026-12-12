@@ -78,3 +78,55 @@ export async function pickFolder(): Promise<string | null> {
   const r = await open({ directory: true, title: "BeamNG-User-Ordner oder mods-Ordner wählen" });
   return typeof r === "string" ? r : null;
 }
+
+// ---- Schritt 3: Online-Quellen ----
+export type Origin = "beamng" | "modland" | "other";
+export interface ModMeta {
+  origin: Origin;
+  pageUrl: string | null;
+  resourceId: number | null;
+  versionId: number | null;
+  installedAt: number;
+}
+export interface UpdateInfo {
+  fileName: string;
+  resourceId: number;
+  installed: number | null;
+  latest: number;
+}
+export interface StoreEvent {
+  ok: boolean;
+  message: string;
+  modsFolder: string;
+  files: string[];
+}
+
+export async function getMeta(modsFolder: string): Promise<Record<string, ModMeta>> {
+  if (!inTauri) return { "drift_park.zip": { origin: "beamng", pageUrl: null, resourceId: 1, versionId: 1, installedAt: 0 }, "etk_k_turbo_kit.zip": { origin: "modland", pageUrl: "https://www.modland.net/", resourceId: null, versionId: null, installedAt: 0 } };
+  return invoke("get_meta", { modsFolder });
+}
+export async function openStore(site: "beamng" | "modland", modsFolder: string, url?: string): Promise<void> {
+  if (!inTauri) return void window.open(url ?? (site === "modland" ? "https://www.modland.net/beamng.drive-mods" : "https://www.beamng.com/resources/"));
+  return invoke("open_store", { site, modsFolder, url: url ?? null });
+}
+export async function checkUpdates(modsFolder: string): Promise<UpdateInfo[]> {
+  if (!inTauri) return [{ fileName: "drift_park.zip", resourceId: 1, installed: 1, latest: 2 }];
+  return invoke("check_updates", { modsFolder });
+}
+export async function updateMod(modsFolder: string, fileName: string): Promise<string[]> {
+  if (!inTauri) return [fileName];
+  return invoke("update_mod", { modsFolder, fileName });
+}
+export async function installFromFile(modsFolder: string): Promise<string[] | null> {
+  const { open } = await import("@tauri-apps/plugin-dialog");
+  const path = await open({ title: "Mod-Zip auswählen", filters: [{ name: "Zip", extensions: ["zip"] }] });
+  if (typeof path !== "string") return null;
+  return invoke("install_from_file", { modsFolder, path });
+}
+export async function onStoreEvents(installed: (e: StoreEvent) => void, progress: (msg: string) => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  const a = await listen<StoreEvent>("store-installed", (e) => installed(e.payload));
+  const b = await listen<string>("store-progress", (e) => progress(e.payload));
+  return () => (a(), b());
+}

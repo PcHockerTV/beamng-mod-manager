@@ -6,7 +6,7 @@ Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + Svel
 
 - [x] Schritt 1: Spielerkennung, Mod-Liste (nur lesen), Glas-Oberfläche
 - [x] Schritt 2: Aktivieren/Deaktivieren, Löschen (Papierkorb), Konflikterkennung, manuelle Ordnerwahl
-- [ ] Schritt 3: Installieren/Updaten aus BeamNG-Repo und Modland
+- [x] Schritt 3: Installieren über eingebauten Browser (beamng.com, Modland), Zip-Datei installieren, Updates für beamng.com-Mods
 - [ ] Schritt 4: AppImage + Windows-Installer per GitHub Actions
 
 ## Entwickeln
@@ -53,3 +53,14 @@ Veröffentlichung bei BeamNG nachfragen.
 
 **Modland:** keine API, kein RSS. Downloads liegen bei externen Hostern (z.B. Modsfire), also
 Seite parsen und Hoster-Link folgen. Fragil: jede Layout-Änderung kann das brechen.
+
+## Online-Quellen (Schritt 3)
+
+- **Eingebauter Browser:** „Mods finden“ öffnet beamng.com bzw. Modland in einem eigenen Fenster.
+  Jeder Download wird abgefangen, geprüft (muss eine Zip sein) und landet direkt im Mod-Ordner der
+  links ausgewählten Installation. Zip-in-Zip-Pakete (häufig bei Modland) werden ausgepackt.
+  Nicht-Zips (.rar, .7z) werden abgelehnt.
+- **Herkunft:** Die App merkt sich in `<App-Daten>/installed.json`, woher ein Mod kam.
+- **Updates:** Für Mods von beamng.com wird die Mod-Seite abgefragt (`/resources/<id>/`) und die
+  Versions-ID im Download-Link verglichen. Abos aus dem In-Game-Repo (`mods/repo/`) aktualisiert das
+  Spiel selbst. Für Modland gibt es keine verlässliche Versionsangabe, dort hilft „Seite öffnen“.
