@@ -4,6 +4,7 @@
     detectInstalls, listMods, inTauri, gameRunning, setModActive, deleteMod, findConflicts, pickFolder, inspectFolder,
     getMeta, openStore, checkUpdates, updateMod, installFromFile, onStoreEvents,
     setStoreTargets, copyMod, exportBackup, importBackup, onProgress, type Progress,
+    openFolder, revealMod, getAliases, setAlias, getThumbs, beamngIcon,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
 
@@ -30,6 +31,48 @@
   let showBackup = $state(false);
   let progress = $state<Progress | null>(null);
   let backupBusy = $state(false);
+  let aliases = $state<Record<string, string>>({});
+  let thumbs = $state<Record<string, string>>({});
+  let view = $state<"list" | "tiles">((typeof localStorage !== "undefined" && (localStorage.getItem("view") as "list" | "tiles")) || "list");
+  let menuFor = $state<string | null>(null);
+  let renaming = $state<string | null>(null);
+  let renameValue = $state("");
+  let brokenImg = $state<Record<string, boolean>>({});
+
+  function displayName(m: ModInfo) {
+    return aliases[m.fileName] ?? m.name;
+  }
+  function imageFor(m: ModInfo): string | null {
+    if (thumbs[m.fileName] && !brokenImg[m.fileName]) return thumbs[m.fileName];
+    const rid = meta[m.fileName]?.resourceId;
+    if (rid && !brokenImg[m.fileName + "#icon"]) return beamngIcon(rid);
+    return null;
+  }
+  function imgError(m: ModInfo) {
+    if (thumbs[m.fileName] && !brokenImg[m.fileName]) brokenImg[m.fileName] = true;
+    else brokenImg[m.fileName + "#icon"] = true;
+  }
+  function setView(v: "list" | "tiles") {
+    view = v;
+    localStorage.setItem("view", v);
+  }
+  function startRename(m: ModInfo) {
+    menuFor = null;
+    renaming = m.path;
+    renameValue = displayName(m);
+  }
+  async function commitRename(m: ModInfo) {
+    if (renaming !== m.path || !selected) return;
+    renaming = null;
+    const v = renameValue.trim();
+    const alias = v && v !== m.name ? v : null;
+    try {
+      await setAlias(selected.modsFolder, m.fileName, alias);
+      aliases = await getAliases(selected.modsFolder);
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
 
   // Ziele immer gültig halten: nur vorhandene Installationen, sonst die ausgewählte
   let effectiveTargets = $derived.by(() => {
@@ -44,7 +87,11 @@
   const sourceLabel = { repo: "Repo (Spiel)", manual: "Manuell", unpacked: "Entpackt" } as const;
   const originLabel = { beamng: "beamng.com", modland: "Modland", other: "Web" } as const;
 
-  let filtered = $derived(mods.filter((m) => m.name.toLowerCase().includes(query.toLowerCase())));
+  let filtered = $derived(
+    mods
+      .filter((m) => (m.name + " " + (aliases[m.fileName] ?? "")).toLowerCase().includes(query.toLowerCase()))
+      .sort((a, b) => displayName(a).localeCompare(displayName(b), "de")),
+  );
   let activeCount = $derived(mods.filter((m) => m.active !== false).length);
   let conflictNames = $derived(new Set(conflicts.flatMap((c) => [c.modA, c.modB])));
 
@@ -62,11 +109,15 @@
   async function refresh() {
     if (!selected) return;
     try {
-      [mods, meta] = await Promise.all([listMods(selected.modsFolder), getMeta(selected.modsFolder)]);
+      [mods, meta, aliases] = await Promise.all([listMods(selected.modsFolder), getMeta(selected.modsFolder), getAliases(selected.modsFolder)]);
     } catch (e) {
       showToast(String(e));
       mods = [];
     }
+    const folder = selected.modsFolder;
+    getThumbs(folder)
+      .then((t) => selected?.modsFolder === folder && ((thumbs = t), (brokenImg = {})))
+      .catch(() => {});
     checkConflicts();
   }
 
@@ -274,6 +325,8 @@
   <div class="blob c"></div>
 </div>
 
+<svelte:window onclick={() => (menuFor = null)} />
+
 <div class="shell">
   <aside class="glass sidebar">
     <h1>BeamNG<span>Mod Manager</span></h1>
@@ -327,10 +380,17 @@
       <div class="title">
         <h2>Mods</h2>
         <p class="muted">{mods.length} installiert · {activeCount} aktiv</p>
-        {#if selected}<p class="fullpath" title={selected.modsFolder}>{selected.modsFolder}</p>{/if}
+        {#if selected}<p class="fullpath" title={selected.modsFolder}><bdi>{selected.modsFolder}</bdi></p>{/if}
       </div>
       <div class="actions">
         <input class="search" placeholder="Suchen …" bind:value={query} />
+        <div class="seg" role="group" aria-label="Ansicht">
+          <button class:on={view === "list"} title="Liste" onclick={() => setView("list")}>☰</button>
+          <button class:on={view === "tiles"} title="Kacheln" onclick={() => setView("tiles")}>▦</button>
+        </div>
+        {#if inTauri && selected}
+          <button class="ghost icon" title="Mod-Ordner öffnen" onclick={() => selected && openFolder(selected.modsFolder).catch((e) => showToast(String(e)))}>📂</button>
+        {/if}
         <button class="ghost" title="Alle Mods sichern oder ein Backup einspielen" onclick={() => (showBackup = true)}>Backup</button>
         <button class="ghost" title="Mods von beamng.com auf neue Versionen prüfen" disabled={checkingUpdates} onclick={runUpdateCheck}>
           {checkingUpdates ? "Prüfe …" : "Updates prüfen"}
@@ -350,46 +410,123 @@
       </button>
     </nav>
 
-    {#if tab === "mods"}
-      <ul class="list">
-        {#each filtered as m (m.path)}
-          <li class="row" class:off={m.active === false}>
-            <button
-              class="switch"
-              class:on={m.active !== false}
-              disabled={running || busy === m.path}
-              title={m.active === false ? "Aktivieren" : "Deaktivieren"}
-              aria-label={m.active === false ? "Aktivieren" : "Deaktivieren"}
-              onclick={() => toggle(m)}
-            ><span></span></button>
-            <span class="name">
-              {m.name}
-              {#if conflictNames.has(m.name)}
-                <button class="conflict-tag" onclick={() => (tab = "conflicts")} title="Konflikt mit anderem Mod">Konflikt</button>
-              {/if}
-              {#if updates[m.fileName]}
-                <button class="update-tag" disabled={updating !== null || running} onclick={() => doUpdate(m)} title="Neue Version installieren">
-                  {updating === m.fileName ? "Lädt …" : "Update"}
-                </button>
-              {/if}
-            </span>
-            {#if meta[m.fileName]}
-              {@const mm = meta[m.fileName]}
-              <button class="badge origin {mm.origin}" title={mm.pageUrl ? "Seite öffnen" : ""} disabled={!mm.pageUrl}
-                onclick={() => mm.pageUrl && store(mm.origin === "modland" ? "modland" : "beamng", mm.pageUrl)}>{originLabel[mm.origin]} ↗</button>
-            {:else}
-              <span class="badge {m.source}">{sourceLabel[m.source]}</span>
-            {/if}
-            <span class="size">{size(m.sizeBytes)}</span>
-            {#if installs.length > 1}
-              <button class="ghost icon del" title="In andere Installation kopieren" onclick={() => (copySource = m)}>⧉</button>
-            {:else}<span></span>{/if}
-            <button class="ghost icon del" title="Löschen" disabled={running} onclick={() => (confirmDelete = m)}>🗑</button>
-          </li>
+    {#snippet toggleBtn(m: ModInfo)}
+      <button
+        class="switch"
+        class:on={m.active !== false}
+        disabled={running || busy === m.path}
+        title={m.active === false ? "Aktivieren" : "Deaktivieren"}
+        aria-label={m.active === false ? "Aktivieren" : "Deaktivieren"}
+        onclick={() => toggle(m)}
+      ><span></span></button>
+    {/snippet}
+
+    {#snippet nameBlock(m: ModInfo)}
+      <span class="name-wrap">
+        {#if renaming === m.path}
+          <!-- svelte-ignore a11y_autofocus -->
+          <input
+            class="rename"
+            bind:value={renameValue}
+            autofocus
+            onblur={() => commitRename(m)}
+            onkeydown={(e) => {
+              if (e.key === "Enter") commitRename(m);
+              if (e.key === "Escape") renaming = null;
+            }}
+          />
         {:else}
-          {#if !loading}<li class="empty muted">Keine Mods gefunden.</li>{/if}
-        {/each}
-      </ul>
+          <span class="name" ondblclick={() => startRename(m)} role="textbox" tabindex="-1" title="Doppelklick zum Umbenennen">
+            <span class="ellipsis">{displayName(m)}</span>
+            {#if conflictNames.has(m.name)}
+              <button class="conflict-tag" onclick={() => (tab = "conflicts")} title="Konflikt mit anderem Mod">Konflikt</button>
+            {/if}
+            {#if updates[m.fileName]}
+              <button class="update-tag" disabled={updating !== null || running} onclick={() => doUpdate(m)} title="Neue Version installieren">
+                {updating === m.fileName ? "Lädt …" : "Update"}
+              </button>
+            {/if}
+          </span>
+          {#if aliases[m.fileName]}<span class="orig">{m.fileName}</span>{/if}
+        {/if}
+      </span>
+    {/snippet}
+
+    {#snippet sourceBadge(m: ModInfo)}
+      {#if meta[m.fileName]}
+        {@const mm = meta[m.fileName]}
+        <button class="badge origin {mm.origin}" title={mm.pageUrl ? "Seite öffnen" : ""} disabled={!mm.pageUrl}
+          onclick={() => mm.pageUrl && store(mm.origin === "modland" ? "modland" : "beamng", mm.pageUrl)}>{originLabel[mm.origin]} ↗</button>
+      {:else}
+        <span class="badge {m.source}">{sourceLabel[m.source]}</span>
+      {/if}
+    {/snippet}
+
+    {#snippet menu(m: ModInfo)}
+      <span class="menu-wrap">
+        <button class="ghost icon del" title="Mehr" aria-haspopup="menu" onclick={(e) => { e.stopPropagation(); menuFor = menuFor === m.path ? null : m.path; }}>⋯</button>
+        {#if menuFor === m.path}
+          <div class="glass menu" role="menu">
+            <button role="menuitem" onclick={() => startRename(m)}>Umbenennen</button>
+            {#if aliases[m.fileName]}
+              <button role="menuitem" onclick={() => { renameValue = ""; renaming = m.path; commitRename(m); menuFor = null; }}>Originalnamen zurück</button>
+            {/if}
+            {#if inTauri}
+              <button role="menuitem" onclick={() => { menuFor = null; revealMod(m.path).catch((e) => showToast(String(e))); }}>Im Ordner zeigen</button>
+            {/if}
+            {#if installs.length > 1}
+              <button role="menuitem" onclick={() => { menuFor = null; copySource = m; }}>In andere Installation kopieren</button>
+            {/if}
+            <button role="menuitem" class="danger-item" disabled={running} onclick={() => { menuFor = null; confirmDelete = m; }}>Löschen</button>
+          </div>
+        {/if}
+      </span>
+    {/snippet}
+
+    {#if tab === "mods"}
+      {#if view === "list"}
+        <ul class="list">
+          {#each filtered as m (m.path)}
+            <li class="row" class:off={m.active === false}>
+              {@render toggleBtn(m)}
+              {@render nameBlock(m)}
+              {@render sourceBadge(m)}
+              <span class="size">{size(m.sizeBytes)}</span>
+              {@render menu(m)}
+            </li>
+          {:else}
+            {#if !loading}<li class="empty muted">Keine Mods gefunden.</li>{/if}
+          {/each}
+        </ul>
+      {:else}
+        <div class="list">
+          <div class="tiles">
+            {#each filtered as m (m.path)}
+              {@const img = imageFor(m)}
+              <div class="tile" class:off={m.active === false}>
+                <div class="thumb">
+                  {#if img}
+                    <img src={img} alt="" loading="lazy" onerror={() => imgError(m)} />
+                  {:else}
+                    <div class="placeholder">{displayName(m).slice(0, 2).toUpperCase()}</div>
+                  {/if}
+                  <div class="thumb-badge">{@render sourceBadge(m)}</div>
+                </div>
+                <div class="tile-body">
+                  {@render nameBlock(m)}
+                  <div class="tile-foot">
+                    {@render toggleBtn(m)}
+                    <span class="size">{size(m.sizeBytes)}</span>
+                    {@render menu(m)}
+                  </div>
+                </div>
+              </div>
+            {:else}
+              {#if !loading}<p class="empty muted">Keine Mods gefunden.</p>{/if}
+            {/each}
+          </div>
+        </div>
+      {/if}
     {:else}
       <div class="list">
         {#if checkingConflicts}
@@ -521,11 +658,11 @@
 
   .content { padding: 22px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
   header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; gap: 16px; }
-  .title { min-width: 0; }
+  .title { min-width: 0; flex: 1; }
   .actions { display: flex; gap: 8px; align-items: center; }
   h2 { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
   .muted { color: var(--muted); margin: 2px 0 0; font-size: 0.85rem; }
-  .fullpath { margin: 4px 0 0; font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, monospace; word-break: break-all; user-select: text; }
+  .fullpath { margin: 4px 0 0; font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; user-select: text; }
   .search { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 9px 16px; color: inherit; font: inherit; width: 200px; outline: none; }
   .search::placeholder { color: var(--muted); }
   .search:focus { border-color: var(--accent); }
@@ -541,7 +678,7 @@
   .count.bad { background: rgba(255, 138, 122, 0.28); color: #ffd0c8; }
 
   .list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-  .row { display: grid; grid-template-columns: 40px 1fr auto 80px 36px 36px; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); transition: opacity 0.2s; }
+  .row { display: grid; grid-template-columns: 40px 1fr auto 80px 36px; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); transition: opacity 0.2s; }
   .row.off .name, .row.off .size, .row.off .badge { opacity: 0.5; }
   .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; min-width: 0; }
   .size { text-align: right; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
@@ -579,6 +716,32 @@
   .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
   .danger { background: rgba(255, 110, 95, 0.75); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 999px; padding: 8px 16px; cursor: pointer; }
 
+  .seg { display: flex; padding: 3px; gap: 2px; border-radius: 999px; background: rgba(0, 0, 0, 0.18); border: 1px solid rgba(255, 255, 255, 0.12); }
+  .seg button { background: none; border: none; cursor: pointer; padding: 5px 10px; border-radius: 999px; color: var(--muted); }
+  .seg button.on { background: rgba(255, 255, 255, 0.18); color: inherit; }
+  .name-wrap { display: flex; flex-direction: column; min-width: 0; }
+  .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .orig { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; }
+  .rename { background: rgba(255, 255, 255, 0.12); border: 1px solid var(--accent); border-radius: 8px; padding: 5px 8px; color: inherit; font: inherit; outline: none; min-width: 0; }
+  .menu-wrap { position: relative; justify-self: end; }
+  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; display: flex; flex-direction: column; padding: 6px; border-radius: 14px; min-width: 220px; background: linear-gradient(135deg, rgba(40, 46, 80, 0.92), rgba(20, 24, 45, 0.9)); }
+  .menu button { all: unset; cursor: pointer; padding: 8px 12px; border-radius: 9px; font-size: 0.88rem; }
+  .menu button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
+  .menu .danger-item { color: #ffb2a6; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; padding-bottom: 8px; }
+  .tile { border-radius: 16px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); display: flex; flex-direction: column; transition: opacity 0.2s, transform 0.2s; }
+  .tile:hover { transform: translateY(-2px); }
+  .tile:has(.menu) { position: relative; z-index: 10; }
+  .tile.off .thumb, .tile.off .name-wrap { opacity: 0.45; }
+  .thumb { position: relative; aspect-ratio: 16 / 10; border-radius: 15px 15px 0 0; overflow: hidden; background: rgba(0, 0, 0, 0.25); }
+  .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .placeholder { width: 100%; height: 100%; display: grid; place-items: center; font-size: 2rem; font-weight: 700; letter-spacing: 0.05em; color: rgba(255, 255, 255, 0.55); background: linear-gradient(135deg, rgba(79, 124, 255, 0.45), rgba(255, 122, 89, 0.35)); }
+  .thumb-badge { position: absolute; top: 8px; left: 8px; }
+  .thumb-badge .badge { backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); background-color: rgba(10, 12, 25, 0.55); }
+  .tile-body { padding: 10px 12px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .tile-body .name { flex-wrap: wrap; }
+  .tile-foot { display: flex; align-items: center; gap: 10px; }
+  .tile-foot .size { margin-left: auto; }
   .targets { display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 6px; }
   .small { font-size: 0.75rem; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }

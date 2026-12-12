@@ -156,3 +156,38 @@ export async function onStoreEvents(installed: (e: StoreEvent) => void, progress
   const b = await listen<string>("store-progress", (e) => progress(e.payload));
   return () => (a(), b());
 }
+
+// ---- Ordner, Anzeigenamen, Vorschaubilder ----
+export async function openFolder(path: string): Promise<void> {
+  if (inTauri) await invoke("open_folder", { path });
+}
+export async function revealMod(path: string): Promise<void> {
+  if (inTauri) await invoke("reveal_mod", { path });
+}
+export async function getAliases(modsFolder: string): Promise<Record<string, string>> {
+  if (!inTauri) return { ...demoAliases };
+  return invoke("get_aliases", { modsFolder });
+}
+const demoAliases: Record<string, string> = { "etk_k_turbo_kit.zip": "ETK K Turbo (Kumpel-Version)" };
+export async function setAlias(modsFolder: string, fileName: string, alias: string | null): Promise<void> {
+  if (!inTauri) {
+    if (alias) demoAliases[fileName] = alias;
+    else delete demoAliases[fileName];
+    return;
+  }
+  return invoke("set_alias", { modsFolder, fileName, alias });
+}
+/** Dateiname -> anzeigbare Bild-URL */
+export async function getThumbs(modsFolder: string): Promise<Record<string, string>> {
+  if (!inTauri) {
+    const svg = (a: string, b: string) =>
+      "data:image/svg+xml," + encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 100"><defs><linearGradient id="g" x2="1" y2="1"><stop offset="0" stop-color="${a}"/><stop offset="1" stop-color="${b}"/></linearGradient></defs><rect width="160" height="100" fill="url(#g)"/><path d="M20 70h120l-12-18H52z" fill="#0008"/><circle cx="50" cy="72" r="9" fill="#111"/><circle cx="112" cy="72" r="9" fill="#111"/></svg>`);
+    return { "highway_pack.zip": svg("#2c5364", "#a8c0ff"), "etk_k_series_tuning.zip": svg("#8e2de2", "#ff6a00"), "etk_k_turbo_kit.zip": svg("#11998e", "#38ef7d") };
+  }
+  const { convertFileSrc } = await import("@tauri-apps/api/core");
+  const raw: Record<string, string> = await invoke("get_thumbs", { modsFolder });
+  return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, convertFileSrc(v)]));
+}
+export function beamngIcon(resourceId: number): string {
+  return `https://www.beamng.com/data/resource_icons/${Math.floor(resourceId / 1000)}/${resourceId}.jpg`;
+}

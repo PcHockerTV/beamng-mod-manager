@@ -8,6 +8,7 @@ Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + Svel
 - [x] Schritt 2: Aktivieren/Deaktivieren, Löschen (Papierkorb), Konflikterkennung, manuelle Ordnerwahl
 - [x] Schritt 3: Installieren über eingebauten Browser (beamng.com, Modland), Zip-Datei installieren, Updates für beamng.com-Mods
 - [x] Extra: Backup (Export/Import), Installieren nach Linux/Proton/beide, Mods zwischen Installationen kopieren
+- [x] Extra: Mod-Ordner öffnen, Anzeigenamen (Datei bleibt unverändert), Kachelansicht mit Vorschaubildern
 - [ ] Schritt 4: AppImage + Windows-Installer per GitHub Actions
 
 ## Entwickeln
@@ -72,3 +73,11 @@ Seite parsen und Hoster-Link folgen. Fragil: jede Layout-Änderung kann das brec
 Repo-Abos, `db.json`) plus die Herkunftsdaten in eine `.zip`. Ohne Kompression, weil Mods schon
 gepackt sind. Beim Import werden gleichnamige Mods ersetzt (alte in den Papierkorb), der Aktiv-Status
 aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solange BeamNG läuft.
+
+## Anzeigenamen und Vorschaubilder
+
+- **Umbenennen** (Doppelklick auf den Namen oder Menü „⋯“) ändert nur den Namen in der App
+  (`<App-Daten>/aliases.json`). Die Datei bleibt, damit `db.json`, Updates und Konfliktsuche weiter passen.
+- **Vorschaubilder** kommen aus dem Mod selbst, in dieser Reihenfolge: `mod_info/*/icon.*`,
+  `vehicles/<auto>/default.*`, Karten-Previews, Bilder mit „preview“/„thumb“, Konfigurationsbilder.
+  Für Mods von beamng.com ohne eigenes Bild wird das Icon der Mod-Seite genommen. Cache: `<App-Cache>/thumbs`.

@@ -5,6 +5,7 @@ mod detect;
 mod manage;
 mod mods;
 mod store;
+mod thumbs;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -49,6 +50,84 @@ pub(crate) fn record_meta(app: &tauri::AppHandle, mods_folder: &std::path::Path,
         entry.insert(name.clone(), meta.clone());
     }
     store::save_meta(&f, &all)
+}
+
+pub(crate) fn alias_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("aliases.json"))
+}
+
+type Aliases = HashMap<String, HashMap<String, String>>;
+
+fn load_aliases(app: &tauri::AppHandle) -> Aliases {
+    alias_file(app)
+        .ok()
+        .and_then(|f| std::fs::read_to_string(f).ok())
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn save_aliases(app: &tauri::AppHandle, a: &Aliases) -> Result<(), String> {
+    let f = alias_file(app)?;
+    if let Some(d) = f.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&f, serde_json::to_string_pretty(a).unwrap()).map_err(|e| e.to_string())
+}
+
+/// Anzeigename ändern/übertragen. `alias: None` entfernt ihn.
+pub(crate) fn set_alias_inner(app: &tauri::AppHandle, mods_folder: &str, file_name: &str, alias: Option<String>) -> Result<(), String> {
+    let state = app.state::<AppState>();
+    let _g = state.meta_lock.lock().unwrap();
+    let mut all = load_aliases(app);
+    let m = all.entry(mods_folder.to_string()).or_default();
+    match alias.map(|a| a.trim().to_string()).filter(|a| !a.is_empty()) {
+        Some(a) => {
+            m.insert(file_name.to_string(), a);
+        }
+        None => {
+            m.remove(file_name);
+        }
+    }
+    save_aliases(app, &all)
+}
+
+fn get_alias(app: &tauri::AppHandle, mods_folder: &str, file_name: &str) -> Option<String> {
+    load_aliases(app).get(mods_folder).and_then(|m| m.get(file_name)).cloned()
+}
+
+#[tauri::command]
+fn get_aliases(app: tauri::AppHandle, mods_folder: String) -> HashMap<String, String> {
+    load_aliases(&app).remove(&mods_folder).unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_alias(app: tauri::AppHandle, mods_folder: String, file_name: String, alias: Option<String>) -> Result<(), String> {
+    set_alias_inner(&app, &mods_folder, &file_name, alias)
+}
+
+#[tauri::command]
+fn open_folder(path: String) -> Result<(), String> {
+    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("Ordner ließ sich nicht öffnen: {e}"))
+}
+
+#[tauri::command]
+fn reveal_mod(path: String) -> Result<(), String> {
+    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|e| format!("Ließ sich nicht anzeigen: {e}"))
+}
+
+/// Vorschaubilder für alle Mods eines Ordners (Dateiname -> Pfad im Cache).
+#[tauri::command]
+async fn get_thumbs(app: tauri::AppHandle, mods_folder: String) -> Result<HashMap<String, String>, String> {
+    let cache = app.path().app_cache_dir().map_err(|e| e.to_string())?.join("thumbs");
+    tauri::async_runtime::spawn_blocking(move || {
+        let mods = mods::list_mods(&PathBuf::from(mods_folder))?;
+        Ok(mods
+            .into_iter()
+            .filter_map(|m| thumbs::thumbnail(&m.path, &cache).map(|p| (m.file_name, p.to_string_lossy().into_owned())))
+            .collect())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -99,6 +178,8 @@ fn delete_mod(app: tauri::AppHandle, mods_folder: String, name: String, path: St
         if all.get_mut(&mods_folder).and_then(|m| m.remove(&file)).is_some() {
             store::save_meta(&f, &all)?;
         }
+        drop(_g);
+        set_alias_inner(&app, &mods_folder, &file, None)?;
     }
     Ok(())
 }
@@ -151,6 +232,9 @@ fn copy_mod(app: tauri::AppHandle, from_folder: String, path: String, to_folder:
     if let Some(m) = store::load_meta(&meta_file(&app)?).get(&from_folder).and_then(|m| m.get(&file)).cloned() {
         record_meta(&app, &PathBuf::from(&to_folder), std::slice::from_ref(&name), m)?;
     }
+    if let Some(a) = get_alias(&app, &from_folder, &file) {
+        set_alias_inner(&app, &to_folder, &name, Some(a))?;
+    }
     Ok(name)
 }
 
@@ -182,8 +266,9 @@ fn progress_emitter(app: &tauri::AppHandle, label: &'static str) -> impl Fn(u64,
 #[tauri::command]
 async fn export_backup(app: tauri::AppHandle, mods_folder: String, dest: String) -> Result<usize, String> {
     let meta = store::load_meta(&meta_file(&app)?).remove(&mods_folder).unwrap_or_default();
+    let aliases = load_aliases(&app).remove(&mods_folder).unwrap_or_default();
     let progress = progress_emitter(&app, "Backup wird erstellt");
-    tauri::async_runtime::spawn_blocking(move || backup::export(&PathBuf::from(mods_folder), &PathBuf::from(dest), &meta, progress))
+    tauri::async_runtime::spawn_blocking(move || backup::export(&PathBuf::from(mods_folder), &PathBuf::from(dest), &meta, &aliases, progress))
         .await
         .map_err(|e| e.to_string())?
 }
@@ -198,6 +283,9 @@ async fn import_backup(app: tauri::AppHandle, mods_folder: String, src: String) 
         let imp = backup::import(&folder, &PathBuf::from(src), progress)?;
         for (file, m) in imp.meta {
             record_meta(&app2, &folder, std::slice::from_ref(&file), m)?;
+        }
+        for (file, a) in imp.aliases {
+            set_alias_inner(&app2, &mods_folder, &file, Some(a))?;
         }
         Ok(imp.files)
     })
@@ -282,6 +370,12 @@ async fn update_mod(app: tauri::AppHandle, mods_folder: String, file_name: Strin
             store::save_meta(&f, &all)?;
         }
         record_meta(&app2, &folder, &files, store::ModMeta { version_id: Some(latest), installed_at: store::now(), ..meta })?;
+        // Anzeigename auf den neuen Dateinamen übertragen
+        if let (Some(a), Some(new)) = (get_alias(&app2, &mods_folder, &file_name), files.first())
+            && *new != file_name {
+                set_alias_inner(&app2, &mods_folder, &file_name, None)?;
+                set_alias_inner(&app2, &mods_folder, new, Some(a))?;
+            }
         Ok(files)
     })
     .await
@@ -308,6 +402,11 @@ pub fn run() {
             set_store_targets,
             export_backup,
             import_backup,
+            get_aliases,
+            set_alias,
+            open_folder,
+            reveal_mod,
+            get_thumbs,
             open_store,
             check_updates,
             update_mod

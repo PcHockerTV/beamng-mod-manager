@@ -18,6 +18,7 @@ use zip::CompressionMethod;
 
 const MARKER: &str = "bmm-backup.json";
 const META: &str = "bmm-meta.json";
+const ALIASES: &str = "bmm-aliases.json";
 
 /// Dateien, die nicht ins Backup gehören (temporär oder von uns erzeugt).
 fn skip(rel: &str) -> bool {
@@ -45,6 +46,7 @@ pub fn export(
     mods_folder: &Path,
     dest: &Path,
     meta: &HashMap<String, ModMeta>,
+    aliases: &HashMap<String, String>,
     progress: impl Fn(u64, u64),
 ) -> Result<usize, String> {
     if !mods_folder.is_dir() {
@@ -62,6 +64,8 @@ pub fn export(
         .map_err(|e| e.to_string())?;
     w.start_file(META, small).map_err(|e| e.to_string())?;
     w.write_all(serde_json::to_string(meta).unwrap().as_bytes()).map_err(|e| e.to_string())?;
+    w.start_file(ALIASES, small).map_err(|e| e.to_string())?;
+    w.write_all(serde_json::to_string(aliases).unwrap().as_bytes()).map_err(|e| e.to_string())?;
 
     let mut done = 0u64;
     let mut buf = vec![0u8; 1 << 20];
@@ -89,6 +93,18 @@ pub fn export(
 pub struct Imported {
     pub files: usize,
     pub meta: HashMap<String, ModMeta>,
+    pub aliases: HashMap<String, String>,
+}
+
+fn read_json<T: serde::de::DeserializeOwned + Default>(zip: &mut zip::ZipArchive<fs::File>, name: &str) -> T {
+    zip.by_name(name)
+        .ok()
+        .and_then(|mut f| {
+            let mut s = String::new();
+            f.read_to_string(&mut s).ok()?;
+            serde_json::from_str(&s).ok()
+        })
+        .unwrap_or_default()
 }
 
 pub fn import(mods_folder: &Path, src: &Path, progress: impl Fn(u64, u64)) -> Result<Imported, String> {
@@ -97,15 +113,8 @@ pub fn import(mods_folder: &Path, src: &Path, progress: impl Fn(u64, u64)) -> Re
     if zip.by_name(MARKER).is_err() {
         return Err("Das ist kein Backup dieser App (bmm-backup.json fehlt).".into());
     }
-    let meta: HashMap<String, ModMeta> = zip
-        .by_name(META)
-        .ok()
-        .and_then(|mut f| {
-            let mut s = String::new();
-            f.read_to_string(&mut s).ok()?;
-            serde_json::from_str(&s).ok()
-        })
-        .unwrap_or_default();
+    let meta: HashMap<String, ModMeta> = read_json(&mut zip, META);
+    let aliases: HashMap<String, String> = read_json(&mut zip, ALIASES);
 
     let total: u64 = (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|e| e.size())).sum();
     fs::create_dir_all(mods_folder).map_err(|e| e.to_string())?;
@@ -153,7 +162,7 @@ pub fn import(mods_folder: &Path, src: &Path, progress: impl Fn(u64, u64)) -> Re
         }
         write_db(mods_folder, &db)?;
     }
-    Ok(Imported { files: count, meta })
+    Ok(Imported { files: count, meta, aliases })
 }
 
 #[cfg(test)]
@@ -176,7 +185,9 @@ mod tests {
         meta.insert("car.zip".to_string(), ModMeta { origin: store::Origin::Modland, page_url: None, resource_id: None, version_id: None, installed_at: 1 });
 
         let file = t.path().join("backup.zip");
-        let n = export(&src, &file, &meta, |_, _| {}).unwrap();
+        let mut aliases = HashMap::new();
+        aliases.insert("car.zip".to_string(), "Mein Auto".to_string());
+        let n = export(&src, &file, &meta, &aliases, |_, _| {}).unwrap();
         assert_eq!(n, 4); // car, map, x.jbeam, db.json (ohne .bak)
 
         // Ziel hat schon einen anderen Mod und einen eigenen db-Eintrag
@@ -188,6 +199,7 @@ mod tests {
         let imp = import(&dst, &file, |_, _| {}).unwrap();
         assert_eq!(imp.files, 3);
         assert_eq!(imp.meta, meta);
+        assert_eq!(imp.aliases, aliases);
         assert_eq!(fs::read(dst.join("car.zip")).unwrap(), b"car");
         assert_eq!(fs::read(dst.join("repo/map.zip")).unwrap(), b"map");
         assert!(dst.join("unpacked/wip/vehicles/x.jbeam").exists());
