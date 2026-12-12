@@ -1,0 +1,50 @@
+# BeamNG Mod Manager
+
+Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + SvelteKit, Oberfläche im Liquid-Glass-Look.
+
+## Stand
+
+- [x] Schritt 1: Spielerkennung, Mod-Liste (nur lesen), Glas-Oberfläche
+- [ ] Schritt 2: Aktivieren/Deaktivieren, Löschen, Konflikterkennung, manuelle Ordnerwahl
+- [ ] Schritt 3: Installieren/Updaten aus BeamNG-Repo und Modland
+- [ ] Schritt 4: AppImage + Windows-Installer per GitHub Actions
+
+## Entwickeln
+
+Voraussetzungen: Rust, Node 20+, unter Linux die [Tauri-Systempakete](https://v2.tauri.app/start/prerequisites/)
+(Debian/Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev`).
+
+```sh
+npm install
+npm run tauri dev        # App starten
+cd src-tauri && cargo test
+```
+
+`npm run dev` allein zeigt die Oberfläche im Browser mit Beispieldaten.
+
+## Recherche-Notizen
+
+**User-Ordner (dort liegt `mods/`):**
+
+| Variante | Pfad |
+|---|---|
+| Linux nativ | `~/.local/share/BeamNG/BeamNG.drive/current` |
+| Proton | `<Steam-Bibliothek>/steamapps/compatdata/284160/pfx/drive_c/users/steamuser/AppData/Local/BeamNG/BeamNG.drive/current` |
+| Windows | `%LOCALAPPDATA%\BeamNG\BeamNG.drive\current` |
+| Altes Layout | `.../BeamNG.drive/<version>` statt `current` |
+
+Steam-App-ID 284160. Steam-Bibliotheken stehen in `steamapps/libraryfolders.vdf`
+(gesucht in `~/.local/share/Steam`, `~/.steam`, Flatpak- und Snap-Steam; unter Windows über die Registry).
+
+**`mods/db.json`:** wird vom Spiel gepflegt. `mods.<name>.active` steuert, ob ein Mod geladen wird.
+Repo-Abos liegen in `mods/repo/`, Handinstalliertes direkt in `mods/`, entpackte Mods in `mods/unpacked/`.
+Änderungen sollten nur bei geschlossenem Spiel passieren, sonst überschreibt BeamNG sie.
+
+**Offizielles Repo:** keine öffentliche API. Das Spiel nutzt intern `api.beamng.com` mit einem Token,
+das die Engine erzeugt. Mod-Seiten haben die Form `beamng.com/resources/<slug>.<id>/`; Downloads gehen
+dort über die Webseite. Die Nutzungsbedingungen erlauben nur persönliche, nicht-kommerzielle Nutzung
+und sagen nichts explizit zu Tools/Scraping. Also: höflich, mit Rate-Limit, und vor einer
+Veröffentlichung bei BeamNG nachfragen.
+
+**Modland:** keine API, kein RSS. Downloads liegen bei externen Hostern (z.B. Modsfire), also
+Seite parsen und Hoster-Link folgen. Fragil: jede Layout-Änderung kann das brechen.
