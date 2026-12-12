@@ -19,10 +19,35 @@ pub struct Conflict {
 
 const MAX_FILES: usize = 30;
 
-/// Dateien, die praktisch jeder Mod hat und die keinen echten Konflikt bedeuten.
+/// Dateien, die keinen echten Konflikt bedeuten: Doku, Vorschaubilder, Betriebssystem-Müll.
+/// Texturen (.dds, Bilder in art/ oder textures/) zählen weiter, die überschreiben wirklich etwas.
 fn ignored(path: &str) -> bool {
-    !path.contains('/') // Dateien im Wurzelverzeichnis (readme, info.json …) lädt BeamNG nicht als Inhalt
-        || path.starts_with("mod_info/")
+    // Dateien im Wurzelverzeichnis (readme, info.json …) lädt BeamNG nicht als Inhalt
+    if !path.contains('/') || path.starts_with("mod_info/") || path.starts_with("__macosx/") {
+        return true;
+    }
+    let file = path.rsplit('/').next().unwrap_or(path);
+    let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
+    if matches!(file, ".ds_store" | "thumbs.db" | "desktop.ini") {
+        return true;
+    }
+    const DOC_EXT: &[&str] = &["txt", "md", "pdf", "rtf", "doc", "docx", "url", "nfo"];
+    const DOC_NAMES: &[&str] = &["readme", "read_me", "license", "licence", "changelog", "credits", "install", "anleitung"];
+    if DOC_EXT.contains(&ext) || (ext.is_empty() && DOC_NAMES.iter().any(|n| stem.starts_with(n))) {
+        return true;
+    }
+    const IMG_EXT: &[&str] = &["png", "jpg", "jpeg", "webp", "gif", "bmp"];
+    if IMG_EXT.contains(&ext) {
+        let segs: Vec<&str> = path.split('/').collect();
+        let is_texture = segs.iter().any(|s| matches!(*s, "art" | "textures" | "texture" | "materials"));
+        let preview_name = ["preview", "thumb", "screenshot", "default"].iter().any(|n| stem.contains(n));
+        // vehicles/<auto>/<config>.jpg = Vorschaubild einer Konfiguration
+        let vehicle_thumb = segs.len() == 3 && segs[0] == "vehicles";
+        // levels/<map>/preview.jpg u.ä.
+        let level_preview = segs.len() == 3 && segs[0] == "levels";
+        return !is_texture && (preview_name || vehicle_thumb || level_preview);
+    }
+    false
 }
 
 fn normalize(p: &str) -> String {
@@ -104,12 +129,42 @@ mod tests {
     }
 
     #[test]
+    fn ignores_docs_previews_and_junk() {
+        for p in [
+            "vehicles/pickup/readme.txt",
+            "my_mod/README.md",
+            "vehicles/pickup/license",
+            "vehicles/pickup/sport.jpg",
+            "vehicles/pickup/default.png",
+            "levels/mymap/preview.jpg",
+            "ui/modules/x/screenshot_1.png",
+            "__macosx/vehicles/a.jbeam",
+            "vehicles/pickup/.ds_store",
+        ] {
+            assert!(ignored(&p.to_lowercase()), "{p} sollte ignoriert werden");
+        }
+        for p in [
+            "vehicles/pickup/engine.jbeam",
+            "vehicles/pickup/sport.pc",
+            "vehicles/pickup/textures/body_d.png",
+            "vehicles/pickup/body_d.dds",
+            "levels/mymap/art/terrain/grass.png",
+            "levels/mymap/info.json",
+            "lua/ge/extensions/installer.lua",
+            "scripts/credits.lua",
+        ] {
+            assert!(!ignored(p), "{p} ist echter Inhalt");
+        }
+    }
+
+    #[test]
     fn finds_overlapping_files_between_mods() {
         let t = tempfile::tempdir().unwrap();
         let m = t.path();
-        make_zip(&m.join("a.zip"), &["vehicles/pickup/engine.jbeam", "vehicles/pickup/a.pc", "info.json"]);
+        make_zip(&m.join("a.zip"), &["vehicles/pickup/engine.jbeam", "vehicles/pickup/a.pc", "vehicles/pickup/a.jpg", "info.json"]);
         make_zip(&m.join("b.zip"), &["Vehicles/Pickup/Engine.jbeam", "info.json", "mod_info/X/info.json"]);
-        make_zip(&m.join("c.zip"), &["levels/mymap/info.json", "info.json"]);
+        make_zip(&m.join("c.zip"), &["levels/mymap/info.json", "info.json", "vehicles/pickup/readme.txt"]);
+        make_zip(&m.join("e.zip"), &["vehicles/pickup/readme.txt", "vehicles/pickup/a.jpg"]);
         fs::create_dir_all(m.join("unpacked/d/vehicles/pickup")).unwrap();
         fs::write(m.join("unpacked/d/vehicles/pickup/a.pc"), "x").unwrap();
 
