@@ -219,6 +219,66 @@ pub fn download_beamng(
     Ok((tmp, urlencoding_decode(&name)))
 }
 
+/// Soll diese Navigation als Mod-Download abgefangen werden?
+/// beamng.com-Downloadlinks und alles, was direkt auf eine .zip zeigt.
+pub fn is_download_url(url: &Url) -> bool {
+    if !matches!(url.scheme(), "http" | "https") {
+        return false;
+    }
+    let path = url.path().to_lowercase();
+    if origin_of(url) == Origin::Beamng && path.starts_with("/resources/") && path.trim_end_matches('/').ends_with("/download") {
+        return true;
+    }
+    path.ends_with(".zip")
+}
+
+/// Dateiname aus `Content-Disposition: attachment; filename="x.zip"` (auch `filename*=UTF-8''x.zip`).
+pub fn filename_from_disposition(h: &str) -> Option<String> {
+    let mut plain = None;
+    for part in h.split(';').map(str::trim) {
+        if let Some(v) = part.strip_prefix("filename*=") {
+            let v = v.rsplit("''").next().unwrap_or(v).trim_matches('"');
+            return Some(urlencoding_decode(v));
+        }
+        if let Some(v) = part.strip_prefix("filename=") {
+            plain = Some(v.trim_matches('"').to_string());
+        }
+    }
+    plain.filter(|n| !n.is_empty())
+}
+
+/// Lädt eine beliebige URL herunter. Liefert Datei und Dateinamen.
+pub fn download_url(client: &reqwest::blocking::Client, url: &Url, referer: Option<&Url>, tmp_dir: &Path) -> Result<(PathBuf, String), String> {
+    let mut req = client.get(url.as_str());
+    if let Some(r) = referer {
+        req = req.header(reqwest::header::REFERER, r.as_str());
+    }
+    let mut resp = req.send().and_then(|r| r.error_for_status()).map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
+    let name = resp
+        .headers()
+        .get(reqwest::header::CONTENT_DISPOSITION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(filename_from_disposition)
+        .or_else(|| resp.url().path_segments().and_then(|mut s| s.next_back().map(urlencoding_decode)).filter(|n| !n.is_empty()))
+        .unwrap_or_else(|| "download.zip".into());
+    fs::create_dir_all(tmp_dir).map_err(|e| e.to_string())?;
+    let tmp = tmp_dir.join(format!("{}-{}.download", now(), std::process::id()));
+    let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
+    resp.copy_to(&mut f).map_err(|e| format!("Download abgebrochen: {e}"))?;
+    Ok((tmp, name))
+}
+
+/// Linux/WebKitGTK erwartet als Download-Ziel eine file://-URI, kein nacktes Pfad-Format.
+pub fn path_from_maybe_uri(p: &Path) -> PathBuf {
+    let s = p.to_string_lossy();
+    if s.starts_with("file://")
+        && let Ok(u) = Url::parse(&s)
+            && let Ok(path) = u.to_file_path() {
+                return path;
+            }
+    p.to_path_buf()
+}
+
 /// `%20` usw. in Dateinamen aus URLs zurückwandeln.
 pub fn urlencoding_decode(s: &str) -> String {
     let b = s.as_bytes();
@@ -269,6 +329,41 @@ mod tests {
         assert_eq!(urlencoding_decode("my%20mod%2B.zip"), "my mod+.zip");
         assert_eq!(urlencoding_decode("100%"), "100%");
         assert_eq!(urlencoding_decode("%äb.zip"), "%äb.zip");
+    }
+
+    #[test]
+    fn detects_download_links() {
+        let yes = [
+            "https://www.beamng.com/resources/6x6-d-series.22055/download?version=64469",
+            "https://beamng.com/resources/22055/download",
+            "https://cdn.example.org/files/My%20Mod.ZIP?token=1",
+        ];
+        let no = [
+            "https://www.beamng.com/resources/6x6-d-series.22055/",
+            "https://www.modland.net/beamng.drive-mods/cars/x.html",
+            "https://www.beamng.com/download/",
+            "file:///tmp/x.zip",
+        ];
+        for u in yes {
+            assert!(is_download_url(&Url::parse(u).unwrap()), "{u}");
+        }
+        for u in no {
+            assert!(!is_download_url(&Url::parse(u).unwrap()), "{u}");
+        }
+    }
+
+    #[test]
+    fn parses_content_disposition() {
+        assert_eq!(filename_from_disposition(r#"attachment; filename="cool car.zip""#).as_deref(), Some("cool car.zip"));
+        assert_eq!(filename_from_disposition("attachment; filename*=UTF-8''k%C3%A4fer.zip").as_deref(), Some("käfer.zip"));
+        assert_eq!(filename_from_disposition("inline"), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn converts_file_uris() {
+        assert_eq!(path_from_maybe_uri(Path::new("file:///tmp/a%20b.zip")), PathBuf::from("/tmp/a b.zip"));
+        assert_eq!(path_from_maybe_uri(Path::new("/tmp/x.zip")), PathBuf::from("/tmp/x.zip"));
     }
 
     #[test]

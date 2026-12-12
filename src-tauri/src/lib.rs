@@ -1,3 +1,4 @@
+mod browser;
 mod conflicts;
 mod detect;
 mod manage;
@@ -8,42 +9,36 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder, webview::DownloadEvent};
-
-/// Laufender Download aus dem Browserfenster
-struct Pending {
-    url: url::Url,
-    page: Option<url::Url>,
-    name: String,
-    mods_folder: PathBuf,
-}
+use tauri::Manager;
 
 #[derive(Default)]
-struct AppState {
+pub(crate) struct AppState {
     /// Ziel-Mod-Ordner für Downloads aus dem Browserfenster
-    target: Mutex<Option<PathBuf>>,
-    pending: Mutex<HashMap<PathBuf, Pending>>,
-    meta_lock: Mutex<()>,
+    pub target: Mutex<Option<PathBuf>>,
+    /// Zuletzt geöffnete Seite im Browserfenster (für Herkunft/Referer)
+    pub page: Mutex<Option<url::Url>>,
+    pub pending: Mutex<HashMap<PathBuf, browser::Pending>>,
+    pub meta_lock: Mutex<()>,
 }
 
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct StoreEvent {
-    ok: bool,
-    message: String,
-    mods_folder: String,
-    files: Vec<String>,
+pub(crate) struct StoreEvent {
+    pub ok: bool,
+    pub message: String,
+    pub mods_folder: String,
+    pub files: Vec<String>,
 }
 
-fn meta_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn meta_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("installed.json"))
 }
 
-fn tmp_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn tmp_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     Ok(app.path().app_cache_dir().map_err(|e| e.to_string())?.join("downloads"))
 }
 
-fn record_meta(app: &tauri::AppHandle, mods_folder: &std::path::Path, files: &[String], meta: store::ModMeta) -> Result<(), String> {
+pub(crate) fn record_meta(app: &tauri::AppHandle, mods_folder: &std::path::Path, files: &[String], meta: store::ModMeta) -> Result<(), String> {
     let state = app.state::<AppState>();
     let _g = state.meta_lock.lock().unwrap();
     let f = meta_file(app)?;
@@ -140,91 +135,11 @@ fn install_from_file(mods_folder: String, path: String) -> Result<Vec<String>, S
 fn open_store(app: tauri::AppHandle, site: String, mods_folder: String, url: Option<String>) -> Result<(), String> {
     let start = match (url, site.as_str()) {
         (Some(u), _) => u,
-        (None, "modland") => "https://www.modland.net/beamng.drive-mods".to_string(),
-        _ => "https://www.beamng.com/resources/".to_string(),
+        (None, "modland") => browser::MODLAND_START.to_string(),
+        _ => browser::BEAMNG_START.to_string(),
     };
     let start: url::Url = start.parse().map_err(|e| format!("Ungültige Adresse: {e}"))?;
-    *app.state::<AppState>().target.lock().unwrap() = Some(PathBuf::from(&mods_folder));
-
-    if let Some(w) = app.get_webview_window("store") {
-        w.navigate(start).map_err(|e| e.to_string())?;
-        let _ = w.set_focus();
-        return Ok(());
-    }
-
-    let handle = app.clone();
-    WebviewWindowBuilder::new(&app, "store", WebviewUrl::External(start))
-        .title("Mods finden – Downloads landen automatisch im Mod-Ordner")
-        .inner_size(1200.0, 820.0)
-        .on_download(move |webview, event| {
-            let state = handle.state::<AppState>();
-            match event {
-                DownloadEvent::Requested { url, destination } => {
-                    let Some(mods_folder) = state.target.lock().unwrap().clone() else { return false };
-                    let Ok(dir) = tmp_dir(&handle) else { return false };
-                    let _ = std::fs::create_dir_all(&dir);
-                    let name = destination
-                        .file_name()
-                        .map(|f| f.to_string_lossy().into_owned())
-                        .filter(|n| !n.is_empty())
-                        .or_else(|| url.path_segments().and_then(|mut s| s.next_back().map(store::urlencoding_decode)))
-                        .unwrap_or_else(|| "download.zip".into());
-                    let dest = dir.join(format!("{}-{name}", store::now()));
-                    *destination = dest.clone();
-                    state.pending.lock().unwrap().insert(
-                        dest,
-                        Pending { url: url.clone(), page: webview.url().ok(), name, mods_folder },
-                    );
-                    let _ = handle.emit_to("main", "store-progress", "Download läuft …");
-                    true
-                }
-                DownloadEvent::Finished { url, path, success } => {
-                    let pending = {
-                        let mut map = state.pending.lock().unwrap();
-                        let key = path
-                            .clone()
-                            .filter(|p| map.contains_key(p))
-                            .or_else(|| map.iter().find(|(_, p)| p.url == url).map(|(k, _)| k.clone()));
-                        key.and_then(|k| map.remove(&k).map(|p| (k, p)))
-                    };
-                    let Some((file, p)) = pending else { return true };
-                    let handle = handle.clone();
-                    std::thread::spawn(move || {
-                        let folder = p.mods_folder.to_string_lossy().into_owned();
-                        let result = if success {
-                            store::install_file(&file, &p.mods_folder, &p.name)
-                        } else {
-                            Err(format!("Download von „{}“ fehlgeschlagen.", p.name))
-                        };
-                        let ev = match result {
-                            Ok(files) => {
-                                let page = p.page.clone();
-                                let origin = page.as_ref().map(store::origin_of).filter(|o| *o != store::Origin::Other)
-                                    .unwrap_or_else(|| store::origin_of(&p.url));
-                                let resource_id = store::beamng_resource_id(&p.url)
-                                    .or_else(|| page.as_ref().and_then(store::beamng_resource_id));
-                                let meta = store::ModMeta {
-                                    origin: origin.clone(),
-                                    page_url: page.map(|u| u.to_string()),
-                                    resource_id: if origin == store::Origin::Beamng { resource_id } else { None },
-                                    version_id: if origin == store::Origin::Beamng { store::beamng_version_any(&p.url) } else { None },
-                                    installed_at: store::now(),
-                                };
-                                let _ = record_meta(&handle, &p.mods_folder, &files, meta);
-                                StoreEvent { ok: true, message: format!("Installiert: {}", files.join(", ")), mods_folder: folder, files }
-                            }
-                            Err(e) => StoreEvent { ok: false, message: e, mods_folder: folder, files: vec![] },
-                        };
-                        let _ = handle.emit_to("main", "store-installed", ev);
-                    });
-                    true
-                }
-                _ => true,
-            }
-        })
-        .build()
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    browser::open(&app, start, PathBuf::from(mods_folder))
 }
 
 #[derive(Serialize)]
