@@ -24,7 +24,7 @@ pub fn is_game_process(name: &str) -> bool {
     n.starts_with("beamng.drive") || n.starts_with("beamng.x64") || n.starts_with("beamng.drive.x64")
 }
 
-fn ensure_not_running() -> Result<(), String> {
+pub(crate) fn ensure_not_running() -> Result<(), String> {
     if game_running() {
         Err("BeamNG läuft gerade. Bitte erst das Spiel schließen, sonst überschreibt es die Änderungen.".into())
     } else {
@@ -32,7 +32,7 @@ fn ensure_not_running() -> Result<(), String> {
     }
 }
 
-fn read_db(mods_folder: &Path) -> Result<Value, String> {
+pub(crate) fn read_db(mods_folder: &Path) -> Result<Value, String> {
     let p = mods_folder.join("db.json");
     if !p.exists() {
         return Ok(json!({ "mods": {} }));
@@ -41,7 +41,7 @@ fn read_db(mods_folder: &Path) -> Result<Value, String> {
     serde_json::from_str(&s).map_err(|e| format!("db.json ist kaputt, ich fasse sie lieber nicht an: {e}"))
 }
 
-fn write_db(mods_folder: &Path, db: &Value) -> Result<(), String> {
+pub(crate) fn write_db(mods_folder: &Path, db: &Value) -> Result<(), String> {
     let p = mods_folder.join("db.json");
     if p.exists() {
         fs::copy(&p, mods_folder.join("db.json.bak")).map_err(|e| format!("Backup fehlgeschlagen: {e}"))?;
@@ -52,7 +52,7 @@ fn write_db(mods_folder: &Path, db: &Value) -> Result<(), String> {
     fs::rename(&tmp, &p).map_err(|e| format!("Schreiben fehlgeschlagen: {e}"))
 }
 
-fn mods_map(db: &mut Value) -> &mut Map<String, Value> {
+pub(crate) fn mods_map(db: &mut Value) -> &mut Map<String, Value> {
     if !db.is_object() {
         *db = json!({});
     }

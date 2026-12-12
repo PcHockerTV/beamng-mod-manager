@@ -22,7 +22,7 @@ pub struct Pending {
     pub url: Url,
     pub page: Option<Url>,
     pub name: String,
-    pub mods_folder: PathBuf,
+    pub mods_folders: Vec<PathBuf>,
 }
 
 /// Wird in jede Seite des Fensters eingefügt: Leiste unten rechts + Meldungsfeld.
@@ -100,15 +100,19 @@ fn notify(app: &AppHandle, ok: Option<bool>, msg: &str) {
     }
 }
 
-/// Heruntergeladene Datei installieren, Herkunft merken, alle informieren.
-fn finish(app: &AppHandle, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folder: PathBuf) {
-    let folder = mods_folder.to_string_lossy().into_owned();
+/// Heruntergeladene Datei installieren (ins erste Ziel, dann in die weiteren kopieren),
+/// Herkunft merken, alle informieren.
+fn finish(app: &AppHandle, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folders: Vec<PathBuf>) {
+    let Some(first) = mods_folders.first().cloned() else { return };
+    let folder = first.to_string_lossy().into_owned();
     let installed = result.and_then(|(file, name)| {
-        let r = store::install_file(&file, &mods_folder, &name);
-        if r.is_ok() {
-            let _ = std::fs::remove_file(&file);
+        let files = store::install_file(&file, &first, &name)?;
+        for other in &mods_folders[1..] {
+            for f in &files {
+                store::copy_mod(&first.join(f), other)?;
+            }
         }
-        r
+        Ok(files)
     });
     let ev = match installed {
         Ok(files) => {
@@ -125,8 +129,11 @@ fn finish(app: &AppHandle, result: Result<(PathBuf, String), String>, req_url: &
                 version_id: if beamng { store::beamng_version_any(req_url) } else { None },
                 installed_at: store::now(),
             };
-            let _ = record_meta(app, &mods_folder, &files, meta);
-            StoreEvent { ok: true, message: format!("Installiert: {}", files.join(", ")), mods_folder: folder, files }
+            for mf in &mods_folders {
+                let _ = record_meta(app, mf, &files, meta.clone());
+            }
+            let wo = if mods_folders.len() > 1 { format!(" ({} Installationen)", mods_folders.len()) } else { String::new() };
+            StoreEvent { ok: true, message: format!("Installiert: {}{wo}", files.join(", ")), mods_folder: folder, files }
         }
         Err(e) => StoreEvent { ok: false, message: e, mods_folder: folder, files: vec![] },
     };
@@ -134,23 +141,30 @@ fn finish(app: &AppHandle, result: Result<(PathBuf, String), String>, req_url: &
     let _ = app.emit_to("main", "store-installed", ev);
 }
 
-fn target(app: &AppHandle) -> Option<PathBuf> {
+fn target(app: &AppHandle) -> Vec<PathBuf> {
     app.state::<AppState>().target.lock().unwrap().clone()
+}
+
+pub fn set_targets(app: &AppHandle, mods_folders: Vec<PathBuf>) {
+    *app.state::<AppState>().target.lock().unwrap() = mods_folders;
 }
 
 /// Fall 1: selbst herunterladen (läuft in eigenem Thread).
 fn fetch_ourselves(app: AppHandle, url: Url) {
-    let Some(mods_folder) = target(&app) else { return };
+    let mods_folders = target(&app);
+    if mods_folders.is_empty() {
+        return;
+    }
     let page = app.state::<AppState>().page.lock().unwrap().clone();
     std::thread::spawn(move || {
         notify(&app, None, "Lade herunter …");
         let res = tmp_dir(&app).and_then(|dir| store::http().and_then(|c| store::download_url(&c, &url, page.as_ref(), &dir)));
-        finish(&app, res, &url, page, mods_folder);
+        finish(&app, res, &url, page, mods_folders);
     });
 }
 
-pub fn open(app: &AppHandle, start: Url, mods_folder: PathBuf) -> Result<(), String> {
-    *app.state::<AppState>().target.lock().unwrap() = Some(mods_folder);
+pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(), String> {
+    set_targets(app, mods_folders);
 
     if let Some(w) = app.get_webview_window(LABEL) {
         w.navigate(start).map_err(|e| e.to_string())?;
@@ -206,7 +220,10 @@ pub fn open(app: &AppHandle, start: Url, mods_folder: PathBuf) -> Result<(), Str
             let state = dl_app.state::<AppState>();
             match event {
                 DownloadEvent::Requested { url, destination } => {
-                    let Some(mods_folder) = target(&dl_app) else { return false };
+                    let mods_folders = target(&dl_app);
+                    if mods_folders.is_empty() {
+                        return false;
+                    }
                     let Ok(dir) = tmp_dir(&dl_app) else { return false };
                     let _ = std::fs::create_dir_all(&dir);
                     let name = destination
@@ -223,7 +240,7 @@ pub fn open(app: &AppHandle, start: Url, mods_folder: PathBuf) -> Result<(), Str
                         real.clone()
                     };
                     let page = state.page.lock().unwrap().clone();
-                    state.pending.lock().unwrap().insert(real, Pending { url: url.clone(), page, name, mods_folder });
+                    state.pending.lock().unwrap().insert(real, Pending { url: url.clone(), page, name, mods_folders });
                     notify(&dl_app, None, "Lade herunter …");
                     true
                 }
@@ -245,7 +262,7 @@ pub fn open(app: &AppHandle, start: Url, mods_folder: PathBuf) -> Result<(), Str
                         } else {
                             Err(format!("Download von „{}“ fehlgeschlagen.", p.name))
                         };
-                        finish(&app, res, &p.url, p.page, p.mods_folder);
+                        finish(&app, res, &p.url, p.page, p.mods_folders);
                     });
                     true
                 }

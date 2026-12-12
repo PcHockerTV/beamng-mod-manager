@@ -1,3 +1,4 @@
+mod backup;
 mod browser;
 mod conflicts;
 mod detect;
@@ -9,12 +10,12 @@ use serde::Serialize;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::Mutex;
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 #[derive(Default)]
 pub(crate) struct AppState {
     /// Ziel-Mod-Ordner für Downloads aus dem Browserfenster
-    pub target: Mutex<Option<PathBuf>>,
+    pub target: Mutex<Vec<PathBuf>>,
     /// Zuletzt geöffnete Seite im Browserfenster (für Herkunft/Referer)
     pub page: Mutex<Option<url::Url>>,
     pub pending: Mutex<HashMap<PathBuf, browser::Pending>>,
@@ -119,27 +120,101 @@ fn get_meta(app: tauri::AppHandle, mods_folder: String) -> Result<HashMap<String
 
 /// Eine Zip-Datei von der Platte installieren (z.B. wenn der Browser-Download nicht klappt).
 #[tauri::command]
-fn install_from_file(mods_folder: String, path: String) -> Result<Vec<String>, String> {
+fn install_from_file(mods_folders: Vec<String>, path: String) -> Result<Vec<String>, String> {
     let src = PathBuf::from(&path);
     let name = src.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    let folders: Vec<PathBuf> = mods_folders.into_iter().map(PathBuf::from).collect();
+    let first = folders.first().ok_or("Kein Ziel gewählt.")?;
     // Kopie, damit die Originaldatei des Nutzers liegen bleibt
     let tmp = std::env::temp_dir().join(format!("bmm-{}-{name}", store::now()));
     std::fs::copy(&src, &tmp).map_err(|e| format!("Datei nicht lesbar: {e}"))?;
-    let res = store::install_file(&tmp, &PathBuf::from(mods_folder), &name);
+    let res = store::install_file(&tmp, first, &name);
     let _ = std::fs::remove_file(&tmp);
-    res
+    let files = res?;
+    for other in &folders[1..] {
+        for f in &files {
+            store::copy_mod(&first.join(f), other)?;
+        }
+    }
+    Ok(files)
+}
+
+/// Mod in eine andere Installation kopieren (inkl. Herkunfts-Notiz).
+#[tauri::command]
+fn copy_mod(app: tauri::AppHandle, from_folder: String, path: String, to_folder: String) -> Result<String, String> {
+    let src = PathBuf::from(&path);
+    if !src.starts_with(&from_folder) {
+        return Err("Pfad liegt nicht im Mod-Ordner.".into());
+    }
+    let name = store::copy_mod(&src, &PathBuf::from(&to_folder))?;
+    let file = src.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+    if let Some(m) = store::load_meta(&meta_file(&app)?).get(&from_folder).and_then(|m| m.get(&file)).cloned() {
+        record_meta(&app, &PathBuf::from(&to_folder), std::slice::from_ref(&name), m)?;
+    }
+    Ok(name)
+}
+
+/// Downloadziele des Browserfensters ändern (auch während es offen ist).
+#[tauri::command]
+fn set_store_targets(app: tauri::AppHandle, mods_folders: Vec<String>) {
+    browser::set_targets(&app, mods_folders.into_iter().map(PathBuf::from).collect());
+}
+
+#[derive(Clone, Serialize)]
+struct Progress {
+    done: u64,
+    total: u64,
+    label: &'static str,
+}
+
+fn progress_emitter(app: &tauri::AppHandle, label: &'static str) -> impl Fn(u64, u64) + Send + 'static {
+    let app = app.clone();
+    let last = Mutex::new(std::time::Instant::now() - std::time::Duration::from_secs(1));
+    move |done, total| {
+        let mut l = last.lock().unwrap();
+        if l.elapsed().as_millis() >= 200 || done == total {
+            *l = std::time::Instant::now();
+            let _ = app.emit_to("main", "backup-progress", Progress { done, total, label });
+        }
+    }
+}
+
+#[tauri::command]
+async fn export_backup(app: tauri::AppHandle, mods_folder: String, dest: String) -> Result<usize, String> {
+    let meta = store::load_meta(&meta_file(&app)?).remove(&mods_folder).unwrap_or_default();
+    let progress = progress_emitter(&app, "Backup wird erstellt");
+    tauri::async_runtime::spawn_blocking(move || backup::export(&PathBuf::from(mods_folder), &PathBuf::from(dest), &meta, progress))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn import_backup(app: tauri::AppHandle, mods_folder: String, src: String) -> Result<usize, String> {
+    manage::ensure_not_running()?;
+    let progress = progress_emitter(&app, "Backup wird eingespielt");
+    let folder = PathBuf::from(&mods_folder);
+    let app2 = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let imp = backup::import(&folder, &PathBuf::from(src), progress)?;
+        for (file, m) in imp.meta {
+            record_meta(&app2, &folder, std::slice::from_ref(&file), m)?;
+        }
+        Ok(imp.files)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Öffnet (oder fokussiert) das Browserfenster für beamng.com bzw. Modland.
 #[tauri::command]
-fn open_store(app: tauri::AppHandle, site: String, mods_folder: String, url: Option<String>) -> Result<(), String> {
+fn open_store(app: tauri::AppHandle, site: String, mods_folders: Vec<String>, url: Option<String>) -> Result<(), String> {
     let start = match (url, site.as_str()) {
         (Some(u), _) => u,
         (None, "modland") => browser::MODLAND_START.to_string(),
         _ => browser::BEAMNG_START.to_string(),
     };
     let start: url::Url = start.parse().map_err(|e| format!("Ungültige Adresse: {e}"))?;
-    browser::open(&app, start, PathBuf::from(mods_folder))
+    browser::open(&app, start, mods_folders.into_iter().map(PathBuf::from).collect())
 }
 
 #[derive(Serialize)]
@@ -229,6 +304,10 @@ pub fn run() {
             find_conflicts,
             get_meta,
             install_from_file,
+            copy_mod,
+            set_store_targets,
+            export_backup,
+            import_backup,
             open_store,
             check_updates,
             update_mod

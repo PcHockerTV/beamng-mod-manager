@@ -7,6 +7,7 @@ Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + Svel
 - [x] Schritt 1: Spielerkennung, Mod-Liste (nur lesen), Glas-Oberfläche
 - [x] Schritt 2: Aktivieren/Deaktivieren, Löschen (Papierkorb), Konflikterkennung, manuelle Ordnerwahl
 - [x] Schritt 3: Installieren über eingebauten Browser (beamng.com, Modland), Zip-Datei installieren, Updates für beamng.com-Mods
+- [x] Extra: Backup (Export/Import), Installieren nach Linux/Proton/beide, Mods zwischen Installationen kopieren
 - [ ] Schritt 4: AppImage + Windows-Installer per GitHub Actions
 
 ## Entwickeln
@@ -64,3 +65,10 @@ Seite parsen und Hoster-Link folgen. Fragil: jede Layout-Änderung kann das brec
 - **Updates:** Für Mods von beamng.com wird die Mod-Seite abgefragt (`/resources/<id>/`) und die
   Versions-ID im Download-Link verglichen. Abos aus dem In-Game-Repo (`mods/repo/`) aktualisiert das
   Spiel selbst. Für Modland gibt es keine verlässliche Versionsangabe, dort hilft „Seite öffnen“.
+
+## Backup
+
+„Backup“ sichert den kompletten Mod-Ordner der gewählten Installation (Zips, entpackte Mods,
+Repo-Abos, `db.json`) plus die Herkunftsdaten in eine `.zip`. Ohne Kompression, weil Mods schon
+gepackt sind. Beim Import werden gleichnamige Mods ersetzt (alte in den Papierkorb), der Aktiv-Status
+aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solange BeamNG läuft.

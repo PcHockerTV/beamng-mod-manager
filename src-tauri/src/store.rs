@@ -169,6 +169,39 @@ pub fn install_file(downloaded: &Path, mods_folder: &Path, suggested_name: &str)
     Ok(vec![file_name])
 }
 
+fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for e in fs::read_dir(from)?.flatten() {
+        let p = e.path();
+        if p.is_dir() {
+            copy_dir(&p, &to.join(e.file_name()))?;
+        } else {
+            fs::copy(&p, to.join(e.file_name()))?;
+        }
+    }
+    Ok(())
+}
+
+/// Kopiert einen Mod (Zip oder entpackter Ordner) in einen anderen Mod-Ordner.
+/// Repo-Abos landen dort direkt in `mods/`, weil das Spiel `mods/repo/` selbst verwaltet.
+/// Gibt den neuen Dateinamen zurück.
+pub fn copy_mod(src: &Path, to_mods_folder: &Path) -> Result<String, String> {
+    let name = src.file_name().ok_or("Ungültiger Pfad")?.to_string_lossy().into_owned();
+    let dest = if src.is_dir() { to_mods_folder.join("unpacked").join(&name) } else { to_mods_folder.join(&name) };
+    if dest.exists() {
+        trash::delete(&dest).map_err(|e| format!("Vorhandene Version konnte nicht in den Papierkorb: {e}"))?;
+    }
+    if src.is_dir() {
+        copy_dir(src, &dest).map_err(|e| format!("Kopieren fehlgeschlagen: {e}"))?;
+    } else {
+        fs::create_dir_all(to_mods_folder).map_err(|e| e.to_string())?;
+        let tmp = to_mods_folder.join(format!(".{name}.part"));
+        fs::copy(src, &tmp).map_err(|e| format!("Kopieren fehlgeschlagen: {e}"))?;
+        fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
+    }
+    Ok(name)
+}
+
 pub fn now() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
@@ -410,6 +443,21 @@ mod tests {
         assert_eq!(install_file(&outer, &mods, "pack.zip").unwrap(), vec!["real_mod.zip"]);
         assert!(is_zip(&mods.join("real_mod.zip")));
         assert!(!mods.join("pack.zip").exists());
+    }
+
+    #[test]
+    fn copies_zip_and_unpacked_mods() {
+        let t = tempfile::tempdir().unwrap();
+        let a = t.path().join("a");
+        fs::create_dir_all(a.join("repo")).unwrap();
+        fs::create_dir_all(a.join("unpacked/wip/vehicles")).unwrap();
+        fs::write(a.join("repo/map.zip"), b"m").unwrap();
+        fs::write(a.join("unpacked/wip/vehicles/x.jbeam"), b"x").unwrap();
+        let b = t.path().join("b");
+        assert_eq!(copy_mod(&a.join("repo/map.zip"), &b).unwrap(), "map.zip");
+        assert_eq!(fs::read(b.join("map.zip")).unwrap(), b"m");
+        assert_eq!(copy_mod(&a.join("unpacked/wip"), &b).unwrap(), "wip");
+        assert!(b.join("unpacked/wip/vehicles/x.jbeam").exists());
     }
 
     #[test]

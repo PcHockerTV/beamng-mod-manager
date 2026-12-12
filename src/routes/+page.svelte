@@ -3,6 +3,7 @@
   import {
     detectInstalls, listMods, inTauri, gameRunning, setModActive, deleteMod, findConflicts, pickFolder, inspectFolder,
     getMeta, openStore, checkUpdates, updateMod, installFromFile, onStoreEvents,
+    setStoreTargets, copyMod, exportBackup, importBackup, onProgress, type Progress,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
 
@@ -24,6 +25,20 @@
   let updates = $state<Record<string, UpdateInfo>>({});
   let checkingUpdates = $state(false);
   let updating = $state<string | null>(null);
+  let targets = $state<string[]>([]);
+  let copySource = $state<ModInfo | null>(null);
+  let showBackup = $state(false);
+  let progress = $state<Progress | null>(null);
+  let backupBusy = $state(false);
+
+  // Ziele immer gültig halten: nur vorhandene Installationen, sonst die ausgewählte
+  let effectiveTargets = $derived.by(() => {
+    const valid = targets.filter((t) => installs.some((i) => i.modsFolder === t));
+    return valid.length ? valid : selected ? [selected.modsFolder] : [];
+  });
+  $effect(() => {
+    setStoreTargets(effectiveTargets).catch(() => {});
+  });
 
   const kindLabel = { native: "Linux nativ", proton: "Steam / Proton", windows: "Windows", custom: "Eigener Ordner" } as const;
   const sourceLabel = { repo: "Repo (Spiel)", manual: "Manuell", unpacked: "Entpackt" } as const;
@@ -70,6 +85,7 @@
   }
 
   async function select(gi: GameInstall) {
+    if (targets.length <= 1) targets = [gi.modsFolder];
     selected = gi;
     conflicts = [];
     updates = {};
@@ -150,7 +166,7 @@
   async function store(site: "beamng" | "modland", url?: string) {
     if (!selected) return showToast("Erst links eine Installation auswählen.");
     try {
-      await openStore(site, selected.modsFolder, url);
+      await openStore(site, effectiveTargets, url);
     } catch (e) {
       showToast(String(e));
     }
@@ -159,13 +175,53 @@
   async function installZip() {
     if (!selected) return;
     try {
-      const files = await installFromFile(selected.modsFolder);
+      const files = await installFromFile(effectiveTargets);
       if (files) {
         showToast(`Installiert: ${files.join(", ")}`);
         await refresh();
       }
     } catch (e) {
       showToast(String(e));
+    }
+  }
+
+  function toggleTarget(folder: string) {
+    const cur = effectiveTargets;
+    targets = cur.includes(folder) ? cur.filter((t) => t !== folder) : [...cur, folder];
+  }
+
+  async function doCopy(to: GameInstall) {
+    const m = copySource;
+    copySource = null;
+    if (!m || !selected) return;
+    try {
+      await copyMod(selected.modsFolder, m, to.modsFolder);
+      showToast(`${m.name} nach „${label(to)}“ kopiert.`);
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
+
+  function label(gi: GameInstall) {
+    return kindLabel[gi.kind];
+  }
+
+  async function runBackup(kind: "export" | "import") {
+    if (!selected || backupBusy) return;
+    backupBusy = true;
+    progress = null;
+    try {
+      const n = kind === "export" ? await exportBackup(selected.modsFolder) : await importBackup(selected.modsFolder);
+      if (n !== null) {
+        showToast(kind === "export" ? `Backup fertig: ${n} Dateien gesichert.` : `Backup eingespielt: ${n} Dateien.`);
+        showBackup = false;
+        if (kind === "import") await refresh();
+      }
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      backupBusy = false;
+      progress = null;
     }
   }
 
@@ -199,6 +255,8 @@
     poll();
     const t = setInterval(poll, 4000);
     let unlisten = () => {};
+    let unlistenProgress = () => {};
+    onProgress((p) => (progress = p)).then((u) => (unlistenProgress = u));
     onStoreEvents(
       (ev) => {
         showToast(ev.message);
@@ -206,7 +264,7 @@
       },
       (msg) => showToast(msg),
     ).then((u) => (unlisten = u));
-    return () => (clearInterval(t), unlisten());
+    return () => (clearInterval(t), unlisten(), unlistenProgress());
   });
 </script>
 
@@ -242,6 +300,17 @@
     {/if}
 
     <p class="section spaced">Mods finden</p>
+    {#if installs.length > 1}
+      <div class="targets">
+        <span class="muted small">Installieren nach:</span>
+        {#each installs as gi}
+          <label class="check" title={gi.modsFolder}>
+            <input type="checkbox" checked={effectiveTargets.includes(gi.modsFolder)} onchange={() => toggleTarget(gi.modsFolder)} />
+            {label(gi)}
+          </label>
+        {/each}
+      </div>
+    {/if}
     <button class="store-btn" onclick={() => store("beamng")}>
       <span class="kind">BeamNG-Repo</span><span class="path">offizielle Seite, Download = Installation</span>
     </button>
@@ -262,6 +331,7 @@
       </div>
       <div class="actions">
         <input class="search" placeholder="Suchen …" bind:value={query} />
+        <button class="ghost" title="Alle Mods sichern oder ein Backup einspielen" onclick={() => (showBackup = true)}>Backup</button>
         <button class="ghost" title="Mods von beamng.com auf neue Versionen prüfen" disabled={checkingUpdates} onclick={runUpdateCheck}>
           {checkingUpdates ? "Prüfe …" : "Updates prüfen"}
         </button>
@@ -311,6 +381,9 @@
               <span class="badge {m.source}">{sourceLabel[m.source]}</span>
             {/if}
             <span class="size">{size(m.sizeBytes)}</span>
+            {#if installs.length > 1}
+              <button class="ghost icon del" title="In andere Installation kopieren" onclick={() => (copySource = m)}>⧉</button>
+            {:else}<span></span>{/if}
             <button class="ghost icon del" title="Löschen" disabled={running} onclick={() => (confirmDelete = m)}>🗑</button>
           </li>
         {:else}
@@ -351,6 +424,41 @@
       <div class="modal-actions">
         <button class="ghost" onclick={() => (confirmDelete = null)}>Abbrechen</button>
         <button class="danger" onclick={doDelete}>Löschen</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if copySource}
+  <div class="modal-bg" role="presentation" onclick={() => (copySource = null)}>
+    <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (copySource = null)}>
+      <h3>{copySource.name} kopieren nach …</h3>
+      <p class="muted">Eine vorhandene Version dort landet im Papierkorb.</p>
+      <div class="choice">
+        {#each installs.filter((i) => i !== selected) as gi}
+          <button class="store-btn" onclick={() => doCopy(gi)}>
+            <span class="kind">{label(gi)}</span><span class="path">{gi.modsFolder}</span>
+          </button>
+        {/each}
+      </div>
+      <div class="modal-actions"><button class="ghost" onclick={() => (copySource = null)}>Abbrechen</button></div>
+    </div>
+  </div>
+{/if}
+
+{#if showBackup}
+  <div class="modal-bg" role="presentation" onclick={() => !backupBusy && (showBackup = false)}>
+    <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !backupBusy && (showBackup = false)}>
+      <h3>Backup</h3>
+      <p class="muted">Sichert alle Mods aus „{selected ? label(selected) : ""}“ samt Aktiv-Status in eine einzige Datei. Beim Einspielen werden gleichnamige Mods ersetzt (alte Version in den Papierkorb), alles andere bleibt.</p>
+      {#if progress}
+        <div class="bar"><div style="width: {progress.total ? (100 * progress.done) / progress.total : 0}%"></div></div>
+        <p class="muted small">{progress.label} … {size(progress.done)} von {size(progress.total)}</p>
+      {/if}
+      <div class="modal-actions">
+        <button class="ghost" disabled={backupBusy} onclick={() => (showBackup = false)}>Schließen</button>
+        <button class="ghost" disabled={backupBusy || running} title={running ? "Erst BeamNG schließen" : ""} onclick={() => runBackup("import")}>Importieren …</button>
+        <button class="primary" disabled={backupBusy} onclick={() => runBackup("export")}>Exportieren …</button>
       </div>
     </div>
   </div>
@@ -433,7 +541,7 @@
   .count.bad { background: rgba(255, 138, 122, 0.28); color: #ffd0c8; }
 
   .list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-  .row { display: grid; grid-template-columns: 40px 1fr auto 80px 36px; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); transition: opacity 0.2s; }
+  .row { display: grid; grid-template-columns: 40px 1fr auto 80px 36px 36px; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); transition: opacity 0.2s; }
   .row.off .name, .row.off .size, .row.off .badge { opacity: 0.5; }
   .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; min-width: 0; }
   .size { text-align: right; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
@@ -471,5 +579,14 @@
   .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
   .danger { background: rgba(255, 110, 95, 0.75); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 999px; padding: 8px 16px; cursor: pointer; }
 
+  .targets { display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 6px; }
+  .small { font-size: 0.75rem; }
+  .check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }
+  .check input { accent-color: #4ee6a5; width: 15px; height: 15px; }
+  .choice { display: flex; flex-direction: column; gap: 8px; margin-top: 14px; }
+  .primary { background: rgba(78, 230, 165, 0.5); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 999px; padding: 8px 16px; cursor: pointer; white-space: nowrap; }
+  .bar { height: 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); overflow: hidden; margin-top: 14px; }
+  .bar div { height: 100%; background: linear-gradient(90deg, #4ee6a5, #7cc4ff); transition: width 0.2s; }
+  .modal p.muted { line-height: 1.45; }
   .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 12px 20px; border-radius: 16px; font-size: 0.9rem; max-width: 80vw; }
 </style>
