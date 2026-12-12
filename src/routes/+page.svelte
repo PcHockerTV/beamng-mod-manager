@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { SvelteSet } from "svelte/reactivity";
   import {
     detectInstalls, listMods, inTauri, gameRunning, setModActive, deleteMod, findConflicts, pickFolder, inspectFolder,
     getMeta, openStore, checkUpdates, updateMod, installFromFile, onStoreEvents,
@@ -20,7 +21,10 @@
   let loading = $state(true);
   let running = $state(false);
   let toast = $state("");
-  let confirmDelete = $state<ModInfo | null>(null);
+  let confirmDelete = $state<ModInfo[] | null>(null);
+  let selecting = $state(false);
+  const picked = new SvelteSet<string>();
+  let bulkBusy = $state(false);
   let busy = $state<string | null>(null);
   let meta = $state<Record<string, ModMeta>>({});
   let updates = $state<Record<string, UpdateInfo>>({});
@@ -34,7 +38,21 @@
   let aliases = $state<Record<string, string>>({});
   let thumbs = $state<Record<string, string>>({});
   let view = $state<"list" | "tiles">((typeof localStorage !== "undefined" && (localStorage.getItem("view") as "list" | "tiles")) || "list");
-  let menuFor = $state<string | null>(null);
+  let menuMod = $state<ModInfo | null>(null);
+  let menuPos = $state<{ right: number; top?: number; bottom?: number }>({ right: 0 });
+
+  function openMenu(e: MouseEvent, m: ModInfo) {
+    e.stopPropagation();
+    if (menuMod?.path === m.path) return closeMenu();
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const right = window.innerWidth - r.right;
+    // Nach oben aufklappen, wenn unten kein Platz ist
+    menuPos = r.bottom + 240 > window.innerHeight ? { right, bottom: window.innerHeight - r.top + 6 } : { right, top: r.bottom + 6 };
+    menuMod = m;
+  }
+  function closeMenu() {
+    menuMod = null;
+  }
   let renaming = $state<string | null>(null);
   let renameValue = $state("");
   let brokenImg = $state<Record<string, boolean>>({});
@@ -57,7 +75,7 @@
     localStorage.setItem("view", v);
   }
   function startRename(m: ModInfo) {
-    menuFor = null;
+    closeMenu();
     renaming = m.path;
     renameValue = displayName(m);
   }
@@ -158,16 +176,60 @@
   }
 
   async function doDelete() {
-    const m = confirmDelete;
+    const list = confirmDelete;
     confirmDelete = null;
-    if (!m || !selected) return;
-    try {
-      await deleteMod(selected.modsFolder, m);
-      showToast(`${m.name} liegt jetzt im Papierkorb.`);
-      await refresh();
-    } catch (e) {
-      showToast(String(e));
+    if (!list?.length || !selected) return;
+    bulkBusy = true;
+    const failed: string[] = [];
+    let lastError = "";
+    for (const m of list) {
+      try {
+        await deleteMod(selected.modsFolder, m);
+        picked.delete(m.path);
+      } catch (e) {
+        failed.push(displayName(m));
+        lastError = String(e);
+      }
     }
+    bulkBusy = false;
+    const ok = list.length - failed.length;
+    if (failed.length) showToast(`${ok} gelöscht, ${failed.length} nicht (${failed.slice(0, 3).join(", ")}): ${lastError}`);
+    else showToast(list.length === 1 ? `${displayName(list[0])} liegt jetzt im Papierkorb.` : `${ok} Mods liegen jetzt im Papierkorb.`);
+    if (!picked.size) selecting = false;
+    await refresh();
+  }
+
+  let pickedMods = $derived(mods.filter((m) => picked.has(m.path)));
+
+  function togglePick(m: ModInfo) {
+    if (picked.has(m.path)) picked.delete(m.path);
+    else picked.add(m.path);
+  }
+  function stopSelecting() {
+    selecting = false;
+    picked.clear();
+  }
+  function pickAll() {
+    if (filtered.every((m) => picked.has(m.path))) picked.clear();
+    else filtered.forEach((m) => picked.add(m.path));
+  }
+  async function bulkActive(active: boolean) {
+    if (!selected || bulkBusy) return;
+    bulkBusy = true;
+    let failed = 0;
+    let lastError = "";
+    for (const m of pickedMods) {
+      if ((m.active !== false) === active) continue;
+      try {
+        await setModActive(selected.modsFolder, m, active);
+        m.active = active;
+      } catch (e) {
+        failed++;
+        lastError = String(e);
+      }
+    }
+    bulkBusy = false;
+    if (failed) showToast(`${failed} Mods ließen sich nicht ändern: ${lastError}`);
   }
 
   async function addFolder() {
@@ -325,7 +387,7 @@
   <div class="blob c"></div>
 </div>
 
-<svelte:window onclick={() => (menuFor = null)} />
+<svelte:window onclick={closeMenu} onresize={closeMenu} />
 
 <div class="shell">
   <aside class="glass sidebar">
@@ -391,6 +453,9 @@
         {#if inTauri && selected}
           <button class="ghost icon" title="Mod-Ordner öffnen" onclick={() => selected && openFolder(selected.modsFolder).catch((e) => showToast(String(e)))}>📂</button>
         {/if}
+        <button class="ghost" class:active-btn={selecting} title="Mehrere Mods auswählen" onclick={() => (selecting ? stopSelecting() : (selecting = true))}>
+          {selecting ? "Auswahl beenden" : "Auswählen"}
+        </button>
         <button class="ghost" title="Alle Mods sichern oder ein Backup einspielen" onclick={() => (showBackup = true)}>Backup</button>
         <button class="ghost" title="Mods von beamng.com auf neue Versionen prüfen" disabled={checkingUpdates} onclick={runUpdateCheck}>
           {checkingUpdates ? "Prüfe …" : "Updates prüfen"}
@@ -463,31 +528,19 @@
     {/snippet}
 
     {#snippet menu(m: ModInfo)}
-      <span class="menu-wrap">
-        <button class="ghost icon del" title="Mehr" aria-haspopup="menu" onclick={(e) => { e.stopPropagation(); menuFor = menuFor === m.path ? null : m.path; }}>⋯</button>
-        {#if menuFor === m.path}
-          <div class="glass menu" role="menu">
-            <button role="menuitem" onclick={() => startRename(m)}>Umbenennen</button>
-            {#if aliases[m.fileName]}
-              <button role="menuitem" onclick={() => { renameValue = ""; renaming = m.path; commitRename(m); menuFor = null; }}>Originalnamen zurück</button>
-            {/if}
-            {#if inTauri}
-              <button role="menuitem" onclick={() => { menuFor = null; revealMod(m.path).catch((e) => showToast(String(e))); }}>Im Ordner zeigen</button>
-            {/if}
-            {#if installs.length > 1}
-              <button role="menuitem" onclick={() => { menuFor = null; copySource = m; }}>In andere Installation kopieren</button>
-            {/if}
-            <button role="menuitem" class="danger-item" disabled={running} onclick={() => { menuFor = null; confirmDelete = m; }}>Löschen</button>
-          </div>
-        {/if}
-      </span>
+      <button class="ghost icon del menu-btn" class:open={menuMod?.path === m.path} title="Mehr" aria-haspopup="menu" onclick={(e) => openMenu(e, m)}>⋯</button>
+    {/snippet}
+
+    {#snippet pick(m: ModInfo)}
+      <input class="pick" type="checkbox" checked={picked.has(m.path)} onchange={() => togglePick(m)} onclick={(e) => e.stopPropagation()} aria-label="Auswählen" />
     {/snippet}
 
     {#if tab === "mods"}
       {#if view === "list"}
-        <ul class="list">
+        <ul class="list" onwheel={closeMenu}>
           {#each filtered as m (m.path)}
-            <li class="row" class:off={m.active === false}>
+            <li class="row" class:off={m.active === false} class:selecting class:picked={picked.has(m.path)}>
+              {#if selecting}{@render pick(m)}{/if}
               {@render toggleBtn(m)}
               {@render nameBlock(m)}
               {@render sourceBadge(m)}
@@ -499,12 +552,14 @@
           {/each}
         </ul>
       {:else}
-        <div class="list">
+        <div class="list" onwheel={closeMenu}>
           <div class="tiles">
             {#each filtered as m (m.path)}
               {@const img = imageFor(m)}
-              <div class="tile" class:off={m.active === false}>
-                <div class="thumb">
+              <div class="tile" class:off={m.active === false} class:picked={picked.has(m.path)}>
+                <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+                <div class="thumb" onclick={() => selecting && togglePick(m)}>
+                  {#if selecting}<div class="pick-corner">{@render pick(m)}</div>{/if}
                   {#if img}
                     <img src={img} alt="" loading="lazy" onerror={() => imgError(m)} />
                   {:else}
@@ -550,14 +605,51 @@
         {/if}
       </div>
     {/if}
+    {#if selecting && tab === "mods"}
+      <div class="glass bulk">
+        <label class="check"><input type="checkbox" checked={filtered.length > 0 && filtered.every((m) => picked.has(m.path))} onchange={pickAll} /> Alle</label>
+        <span class="muted">{picked.size} ausgewählt</span>
+        <span class="spacer"></span>
+        <button class="ghost" disabled={!picked.size || bulkBusy || running} onclick={() => bulkActive(true)}>Aktivieren</button>
+        <button class="ghost" disabled={!picked.size || bulkBusy || running} onclick={() => bulkActive(false)}>Deaktivieren</button>
+        <button class="danger" disabled={!picked.size || bulkBusy || running} onclick={() => (confirmDelete = pickedMods)}>Löschen</button>
+      </div>
+    {/if}
   </main>
 </div>
+
+{#if menuMod}
+  {@const m = menuMod}
+  <div class="glass menu" role="menu" style="right: {menuPos.right}px; {menuPos.top !== undefined ? `top: ${menuPos.top}px` : `bottom: ${menuPos.bottom}px`}">
+    <button role="menuitem" onclick={() => startRename(m)}>Umbenennen</button>
+    {#if aliases[m.fileName]}
+      <button role="menuitem" onclick={() => { renameValue = ""; renaming = m.path; commitRename(m); closeMenu(); }}>Originalnamen zurück</button>
+    {/if}
+    {#if inTauri}
+      <button role="menuitem" onclick={() => { closeMenu(); revealMod(m.path).catch((e) => showToast(String(e))); }}>Im Ordner zeigen</button>
+    {/if}
+    {#if installs.length > 1}
+      <button role="menuitem" onclick={() => { closeMenu(); copySource = m; }}>In andere Installation kopieren</button>
+    {/if}
+    <button role="menuitem" onclick={() => { closeMenu(); selecting = true; picked.add(m.path); }}>Auswählen</button>
+    <button role="menuitem" class="danger-item" disabled={running} onclick={() => { closeMenu(); confirmDelete = [m]; }}>Löschen</button>
+  </div>
+{/if}
 
 {#if confirmDelete}
   <div class="modal-bg" role="presentation" onclick={() => (confirmDelete = null)}>
     <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (confirmDelete = null)}>
-      <h3>{confirmDelete.name} löschen?</h3>
-      <p class="muted">Die Datei landet im Papierkorb, du kannst sie also noch retten.</p>
+      {#if confirmDelete.length === 1}
+        <h3>{displayName(confirmDelete[0])} löschen?</h3>
+        <p class="muted">Die Datei landet im Papierkorb, du kannst sie also noch retten.</p>
+      {:else}
+        <h3>{confirmDelete.length} Mods löschen?</h3>
+        <ul class="del-list">
+          {#each confirmDelete.slice(0, 8) as d}<li>{displayName(d)}</li>{/each}
+          {#if confirmDelete.length > 8}<li class="muted">… und {confirmDelete.length - 8} weitere</li>{/if}
+        </ul>
+        <p class="muted">Alles landet im Papierkorb, du kannst es also noch retten.</p>
+      {/if}
       <div class="modal-actions">
         <button class="ghost" onclick={() => (confirmDelete = null)}>Abbrechen</button>
         <button class="danger" onclick={doDelete}>Löschen</button>
@@ -657,9 +749,9 @@
   .sidebar > .ghost { margin-top: 6px; }
 
   .content { padding: 22px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-  header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; gap: 16px; }
-  .title { min-width: 0; flex: 1; }
-  .actions { display: flex; gap: 8px; align-items: center; }
+  header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; gap: 12px 16px; }
+  .title { min-width: 180px; flex: 1 1 180px; }
+  .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
   h2 { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
   .muted { color: var(--muted); margin: 2px 0 0; font-size: 0.85rem; }
   .fullpath { margin: 4px 0 0; font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, monospace; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; direction: rtl; text-align: left; user-select: text; }
@@ -723,15 +815,23 @@
   .ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .orig { font-size: 0.72rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: ui-monospace, monospace; }
   .rename { background: rgba(255, 255, 255, 0.12); border: 1px solid var(--accent); border-radius: 8px; padding: 5px 8px; color: inherit; font: inherit; outline: none; min-width: 0; }
-  .menu-wrap { position: relative; justify-self: end; }
-  .menu { position: absolute; right: 0; top: calc(100% + 6px); z-index: 5; display: flex; flex-direction: column; padding: 6px; border-radius: 14px; min-width: 220px; background: linear-gradient(135deg, rgba(40, 46, 80, 0.92), rgba(20, 24, 45, 0.9)); }
+  .menu-btn { justify-self: end; }
+  .menu-btn.open { background: rgba(255, 255, 255, 0.16); }
+  .menu { position: fixed; z-index: 30; display: flex; flex-direction: column; padding: 6px; border-radius: 14px; min-width: 220px; background: linear-gradient(135deg, rgba(40, 46, 80, 0.92), rgba(20, 24, 45, 0.9)); }
   .menu button { all: unset; cursor: pointer; padding: 8px 12px; border-radius: 9px; font-size: 0.88rem; }
   .menu button:hover:not(:disabled) { background: rgba(255, 255, 255, 0.12); }
   .menu .danger-item { color: #ffb2a6; }
   .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 14px; padding-bottom: 8px; }
   .tile { border-radius: 16px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); display: flex; flex-direction: column; transition: opacity 0.2s, transform 0.2s; }
   .tile:hover { transform: translateY(-2px); }
-  .tile:has(.menu) { position: relative; z-index: 10; }
+  .row.selecting { grid-template-columns: 22px 40px 1fr auto 80px 36px; }
+  .row.picked, .tile.picked { border-color: rgba(124, 196, 255, 0.7); background: rgba(124, 196, 255, 0.12); }
+  .pick { width: 17px; height: 17px; accent-color: #7cc4ff; cursor: pointer; margin: 0; }
+  .pick-corner { position: absolute; top: 8px; right: 8px; z-index: 2; padding: 4px; border-radius: 8px; background: rgba(10, 12, 25, 0.55); display: flex; }
+  .bulk { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-top: 12px; border-radius: 16px; }
+  .bulk .spacer { flex: 1; }
+  .active-btn { background: rgba(124, 196, 255, 0.3); }
+  .del-list { margin: 8px 0; padding-left: 20px; font-size: 0.9rem; }
   .tile.off .thumb, .tile.off .name-wrap { opacity: 0.45; }
   .thumb { position: relative; aspect-ratio: 16 / 10; border-radius: 15px 15px 0 0; overflow: hidden; background: rgba(0, 0, 0, 0.25); }
   .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
