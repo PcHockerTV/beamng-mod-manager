@@ -1,19 +1,31 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { detectInstalls, listMods, inTauri, type GameInstall, type ModInfo } from "$lib/api";
+  import {
+    detectInstalls, listMods, inTauri, gameRunning, setModActive, deleteMod, findConflicts, pickFolder, inspectFolder,
+    type GameInstall, type ModInfo, type Conflict,
+  } from "$lib/api";
+
+  const CUSTOM_KEY = "customFolders";
 
   let installs = $state<GameInstall[]>([]);
   let selected = $state<GameInstall | null>(null);
   let mods = $state<ModInfo[]>([]);
+  let conflicts = $state<Conflict[]>([]);
+  let checkingConflicts = $state(false);
   let query = $state("");
+  let tab = $state<"mods" | "conflicts">("mods");
   let loading = $state(true);
-  let error = $state("");
+  let running = $state(false);
+  let toast = $state("");
+  let confirmDelete = $state<ModInfo | null>(null);
+  let busy = $state<string | null>(null);
 
-  const kindLabel = { native: "Linux nativ", proton: "Steam / Proton", windows: "Windows" } as const;
+  const kindLabel = { native: "Linux nativ", proton: "Steam / Proton", windows: "Windows", custom: "Eigener Ordner" } as const;
   const sourceLabel = { repo: "Repo", manual: "Manuell", unpacked: "Entpackt" } as const;
 
   let filtered = $derived(mods.filter((m) => m.name.toLowerCase().includes(query.toLowerCase())));
-  let activeCount = $derived(mods.filter((m) => m.active).length);
+  let activeCount = $derived(mods.filter((m) => m.active !== false).length);
+  let conflictNames = $derived(new Set(conflicts.flatMap((c) => [c.modA, c.modB])));
 
   function size(b: number) {
     if (b >= 1e9) return (b / 1e9).toFixed(1) + " GB";
@@ -21,26 +33,113 @@
     return Math.max(1, Math.round(b / 1e3)) + " KB";
   }
 
-  async function select(gi: GameInstall) {
-    selected = gi;
-    error = "";
+  function showToast(msg: string) {
+    toast = msg;
+    setTimeout(() => (toast === msg ? (toast = "") : null), 5000);
+  }
+
+  async function refresh() {
+    if (!selected) return;
     try {
-      mods = await listMods(gi.modsFolder);
+      mods = await listMods(selected.modsFolder);
     } catch (e) {
-      error = String(e);
+      showToast(String(e));
       mods = [];
+    }
+    checkConflicts();
+  }
+
+  async function checkConflicts() {
+    if (!selected) return;
+    const folder = selected.modsFolder;
+    checkingConflicts = true;
+    try {
+      const c = await findConflicts(folder);
+      if (selected?.modsFolder === folder) conflicts = c;
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      checkingConflicts = false;
     }
   }
 
-  onMount(async () => {
+  async function select(gi: GameInstall) {
+    selected = gi;
+    conflicts = [];
+    await refresh();
+  }
+
+  async function toggle(m: ModInfo) {
+    if (!selected || busy) return;
+    const next = m.active === false; // unbekannt (null) zählt als aktiv
+    busy = m.path;
     try {
-      installs = await detectInstalls();
-      if (installs.length) await select(installs[0]);
+      await setModActive(selected.modsFolder, m, next);
+      m.active = next;
     } catch (e) {
-      error = String(e);
+      showToast(String(e));
     } finally {
-      loading = false;
+      busy = null;
     }
+  }
+
+  async function doDelete() {
+    const m = confirmDelete;
+    confirmDelete = null;
+    if (!m || !selected) return;
+    try {
+      await deleteMod(selected.modsFolder, m);
+      showToast(`${m.name} liegt jetzt im Papierkorb.`);
+      await refresh();
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
+
+  async function addFolder() {
+    try {
+      const path = await pickFolder();
+      if (!path) return;
+      const gi = await inspectFolder(path);
+      if (!installs.some((i) => i.modsFolder === gi.modsFolder)) installs = [...installs, gi];
+      const saved: string[] = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "[]");
+      if (!saved.includes(gi.userFolder)) localStorage.setItem(CUSTOM_KEY, JSON.stringify([...saved, gi.userFolder]));
+      await select(installs.find((i) => i.modsFolder === gi.modsFolder)!);
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
+
+  function removeCustom(gi: GameInstall) {
+    const saved: string[] = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "[]");
+    localStorage.setItem(CUSTOM_KEY, JSON.stringify(saved.filter((p) => p !== gi.userFolder)));
+    installs = installs.filter((i) => i !== gi);
+    if (selected === gi) installs.length ? select(installs[0]) : ((selected = null), (mods = []));
+  }
+
+  onMount(() => {
+    (async () => {
+      try {
+        installs = await detectInstalls();
+        if (inTauri) {
+          for (const p of JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "[]") as string[]) {
+            try {
+              const gi = await inspectFolder(p);
+              if (!installs.some((i) => i.modsFolder === gi.modsFolder)) installs = [...installs, gi];
+            } catch {}
+          }
+        }
+        if (installs.length) await select(installs[0]);
+      } catch (e) {
+        showToast(String(e));
+      } finally {
+        loading = false;
+      }
+    })();
+    const poll = async () => (running = await gameRunning().catch(() => false));
+    poll();
+    const t = setInterval(poll, 4000);
+    return () => clearInterval(t);
   });
 </script>
 
@@ -57,44 +156,115 @@
     {#if loading}
       <p class="muted">Suche nach BeamNG …</p>
     {:else if installs.length === 0}
-      <p class="muted">Keine Installation gefunden. Manuelle Auswahl kommt in Schritt 2.</p>
+      <p class="muted">Keine Installation gefunden. Wähl den Ordner unten von Hand aus.</p>
     {/if}
     {#each installs as gi}
-      <button class="install" class:active={gi === selected} onclick={() => select(gi)} title={gi.modsFolder}>
-        <span class="kind">{kindLabel[gi.kind]}</span>
-        <span class="path">{gi.modsFolder}</span>
-        {#if !gi.modsFolderExists}<span class="warn">noch kein mods-Ordner</span>{/if}
-      </button>
+      <div class="install-wrap">
+        <button class="install" class:active={gi === selected} onclick={() => select(gi)} title={gi.modsFolder}>
+          <span class="kind">{kindLabel[gi.kind]}</span>
+          <span class="path">{gi.modsFolder}</span>
+          {#if !gi.modsFolderExists}<span class="warn">noch kein mods-Ordner</span>{/if}
+        </button>
+        {#if gi.kind === "custom"}
+          <button class="x" title="Entfernen" onclick={() => removeCustom(gi)}>×</button>
+        {/if}
+      </div>
     {/each}
+    {#if inTauri}
+      <button class="ghost" onclick={addFolder}>+ Ordner wählen</button>
+    {/if}
   </aside>
 
   <main class="glass content">
     <header>
-      <div>
+      <div class="title">
         <h2>Mods</h2>
         <p class="muted">{mods.length} installiert · {activeCount} aktiv</p>
         {#if selected}<p class="fullpath" title={selected.modsFolder}>{selected.modsFolder}</p>{/if}
       </div>
-      <input class="search" placeholder="Suchen …" bind:value={query} />
+      <div class="actions">
+        <input class="search" placeholder="Suchen …" bind:value={query} />
+        <button class="ghost icon" title="Neu laden" onclick={refresh}>↻</button>
+      </div>
     </header>
 
-    {#if !inTauri}<p class="demo">Demo-Daten: Die Seite läuft im Browser statt in der App.</p>{/if}
-    {#if error}<p class="error">{error}</p>{/if}
+    {#if !inTauri}<p class="banner demo">Demo-Daten: Die Seite läuft im Browser statt in der App.</p>{/if}
+    {#if running}<p class="banner run">BeamNG läuft gerade. Änderungen sind gesperrt, bis du das Spiel schließt.</p>{/if}
 
-    <ul class="mods">
-      {#each filtered as m (m.source + m.fileName)}
-        <li class="glass-row">
-          <span class="dot" class:on={m.active} class:unknown={m.active === null}></span>
-          <span class="name">{m.name}</span>
-          <span class="badge {m.source}">{sourceLabel[m.source]}</span>
-          <span class="size">{size(m.sizeBytes)}</span>
-        </li>
-      {:else}
-        {#if !loading}<li class="empty muted">Keine Mods gefunden.</li>{/if}
-      {/each}
-    </ul>
+    <nav class="tabs">
+      <button class:on={tab === "mods"} onclick={() => (tab = "mods")}>Alle Mods</button>
+      <button class:on={tab === "conflicts"} onclick={() => (tab = "conflicts")}>
+        Konflikte
+        {#if checkingConflicts}<span class="count">…</span>{:else if conflicts.length}<span class="count bad">{conflicts.length}</span>{/if}
+      </button>
+    </nav>
+
+    {#if tab === "mods"}
+      <ul class="list">
+        {#each filtered as m (m.path)}
+          <li class="row" class:off={m.active === false}>
+            <button
+              class="switch"
+              class:on={m.active !== false}
+              disabled={running || busy === m.path}
+              title={m.active === false ? "Aktivieren" : "Deaktivieren"}
+              aria-label={m.active === false ? "Aktivieren" : "Deaktivieren"}
+              onclick={() => toggle(m)}
+            ><span></span></button>
+            <span class="name">
+              {m.name}
+              {#if conflictNames.has(m.name)}
+                <button class="conflict-tag" onclick={() => (tab = "conflicts")} title="Konflikt mit anderem Mod">Konflikt</button>
+              {/if}
+            </span>
+            <span class="badge {m.source}">{sourceLabel[m.source]}</span>
+            <span class="size">{size(m.sizeBytes)}</span>
+            <button class="ghost icon del" title="Löschen" disabled={running} onclick={() => (confirmDelete = m)}>🗑</button>
+          </li>
+        {:else}
+          {#if !loading}<li class="empty muted">Keine Mods gefunden.</li>{/if}
+        {/each}
+      </ul>
+    {:else}
+      <div class="list">
+        {#if checkingConflicts}
+          <p class="empty muted">Durchsuche die Mods …</p>
+        {:else if conflicts.length === 0}
+          <p class="empty muted">Keine Konflikte. Erstaunlich aufgeräumt.</p>
+        {:else}
+          <p class="muted hint">Diese Mods enthalten dieselben Dateien. Im Spiel gewinnt nur einer davon, was meistens nicht gewollt ist.</p>
+          {#each conflicts as c}
+            <details class="row conflict">
+              <summary>
+                <span class="name">{c.modA} <span class="vs">↔</span> {c.modB}</span>
+                <span class="count bad">{c.fileCount} {c.fileCount === 1 ? "Datei" : "Dateien"}</span>
+              </summary>
+              <ul class="files">
+                {#each c.files as f}<li>{f}</li>{/each}
+                {#if c.fileCount > c.files.length}<li class="muted">… und {c.fileCount - c.files.length} weitere</li>{/if}
+              </ul>
+            </details>
+          {/each}
+        {/if}
+      </div>
+    {/if}
   </main>
 </div>
+
+{#if confirmDelete}
+  <div class="modal-bg" role="presentation" onclick={() => (confirmDelete = null)}>
+    <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (confirmDelete = null)}>
+      <h3>{confirmDelete.name} löschen?</h3>
+      <p class="muted">Die Datei landet im Papierkorb, du kannst sie also noch retten.</p>
+      <div class="modal-actions">
+        <button class="ghost" onclick={() => (confirmDelete = null)}>Abbrechen</button>
+        <button class="danger" onclick={doDelete}>Löschen</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if toast}<div class="glass toast">{toast}</div>{/if}
 
 <style>
   :global(:root) {
@@ -106,8 +276,11 @@
     --edge: rgba(255, 255, 255, 0.22);
     --muted: rgba(244, 246, 251, 0.6);
     --accent: #7cc4ff;
+    --good: #4ee6a5;
+    --bad: #ff8a7a;
   }
   :global(body) { margin: 0; overflow: hidden; }
+  button { font: inherit; color: inherit; }
 
   .backdrop { position: fixed; inset: 0; overflow: hidden; z-index: 0; background: radial-gradient(circle at 20% 10%, #1d2550, #0d1020 60%); }
   .blob { position: absolute; border-radius: 50%; filter: blur(70px); opacity: 0.55; }
@@ -131,33 +304,72 @@
   h1 span { display: block; font-weight: 400; font-size: 0.85rem; color: var(--muted); }
   .section { text-transform: uppercase; font-size: 0.7rem; letter-spacing: 0.12em; color: var(--muted); margin: 0 6px; }
 
-  .install { all: unset; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; border: 1px solid transparent; transition: background 0.2s, border-color 0.2s; }
+  .install-wrap { position: relative; }
+  .install { all: unset; box-sizing: border-box; width: 100%; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; border: 1px solid transparent; transition: background 0.2s, border-color 0.2s; }
   .install:hover { background: rgba(255, 255, 255, 0.07); }
   .install.active { background: rgba(255, 255, 255, 0.16); border-color: var(--edge); }
+  .x { position: absolute; top: 8px; right: 8px; background: none; border: none; cursor: pointer; color: var(--muted); font-size: 1.1rem; }
   .kind { font-weight: 600; }
   .path { font-size: 0.75rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .warn { font-size: 0.72rem; color: #ffc46b; }
 
-  .content { padding: 22px; display: flex; flex-direction: column; min-height: 0; }
-  header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; gap: 16px; }
+  .ghost { background: rgba(255, 255, 255, 0.08); border: 1px solid var(--edge); border-radius: 999px; padding: 8px 14px; cursor: pointer; transition: background 0.2s; }
+  .ghost:hover:not(:disabled) { background: rgba(255, 255, 255, 0.16); }
+  .ghost.icon { padding: 6px 10px; line-height: 1; }
+  button:disabled { opacity: 0.4; cursor: not-allowed; }
+  .sidebar > .ghost { margin-top: 6px; }
+
+  .content { padding: 22px; display: flex; flex-direction: column; min-height: 0; min-width: 0; }
+  header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 14px; gap: 16px; }
+  .title { min-width: 0; }
+  .actions { display: flex; gap: 8px; align-items: center; }
   h2 { margin: 0; font-size: 1.6rem; letter-spacing: -0.02em; }
   .muted { color: var(--muted); margin: 2px 0 0; font-size: 0.85rem; }
-  .search { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 9px 16px; color: inherit; font: inherit; width: 240px; outline: none; }
+  .fullpath { margin: 4px 0 0; font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, monospace; word-break: break-all; user-select: text; }
+  .search { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 9px 16px; color: inherit; font: inherit; width: 220px; outline: none; }
   .search::placeholder { color: var(--muted); }
   .search:focus { border-color: var(--accent); }
-  .error { color: #ff8a8a; }
-  .fullpath { margin: 4px 0 0; font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, monospace; word-break: break-all; user-select: text; }
-  .demo { margin: 0 0 12px; padding: 8px 14px; border-radius: 12px; background: rgba(255, 196, 107, 0.18); color: #ffd99a; font-size: 0.85rem; }
 
-  .mods { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
-  .glass-row { display: grid; grid-template-columns: 14px 1fr auto 80px; align-items: center; gap: 14px; padding: 13px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); }
-  .dot { width: 10px; height: 10px; border-radius: 50%; background: rgba(255, 255, 255, 0.25); }
-  .dot.on { background: #4ee6a5; box-shadow: 0 0 10px #4ee6a5; }
-  .dot.unknown { background: transparent; border: 1px dashed var(--muted); }
-  .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+  .banner { margin: 0 0 12px; padding: 8px 14px; border-radius: 12px; font-size: 0.85rem; }
+  .banner.demo { background: rgba(255, 196, 107, 0.18); color: #ffd99a; }
+  .banner.run { background: rgba(255, 138, 122, 0.2); color: #ffc2b8; }
+
+  .tabs { display: flex; gap: 6px; margin-bottom: 12px; padding: 4px; background: rgba(0, 0, 0, 0.18); border-radius: 999px; align-self: flex-start; }
+  .tabs button { background: none; border: none; padding: 7px 16px; border-radius: 999px; cursor: pointer; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .tabs button.on { background: rgba(255, 255, 255, 0.16); color: inherit; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.25); }
+  .count { font-size: 0.72rem; padding: 1px 8px; border-radius: 999px; background: rgba(255, 255, 255, 0.15); }
+  .count.bad { background: rgba(255, 138, 122, 0.28); color: #ffd0c8; }
+
+  .list { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+  .row { display: grid; grid-template-columns: 40px 1fr auto 80px 36px; align-items: center; gap: 14px; padding: 10px 12px 10px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); transition: opacity 0.2s; }
+  .row.off .name, .row.off .size, .row.off .badge { opacity: 0.5; }
+  .name { font-weight: 500; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 8px; min-width: 0; }
   .size { text-align: right; color: var(--muted); font-size: 0.85rem; font-variant-numeric: tabular-nums; }
   .badge { font-size: 0.72rem; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.12); }
   .badge.repo { background: rgba(124, 196, 255, 0.22); }
   .badge.unpacked { background: rgba(255, 196, 107, 0.2); }
+  .conflict-tag { font-size: 0.68rem; padding: 2px 8px; border-radius: 999px; border: none; cursor: pointer; background: rgba(255, 138, 122, 0.28); color: #ffd0c8; }
+  .del { justify-self: end; background: transparent; border-color: transparent; }
+  .del:hover:not(:disabled) { background: rgba(255, 138, 122, 0.2); }
   .empty { padding: 20px; text-align: center; }
+  .hint { margin: 0 0 4px; }
+
+  .switch { width: 38px; height: 22px; border-radius: 999px; border: 1px solid var(--edge); background: rgba(255, 255, 255, 0.12); position: relative; cursor: pointer; padding: 0; transition: background 0.2s; }
+  .switch span { position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.4); transition: transform 0.2s; }
+  .switch.on { background: rgba(78, 230, 165, 0.55); }
+  .switch.on span { transform: translateX(16px); }
+
+  .conflict { display: block; padding: 0; }
+  .conflict summary { display: flex; justify-content: space-between; align-items: center; padding: 12px 16px; cursor: pointer; list-style: none; gap: 12px; }
+  .conflict summary::-webkit-details-marker { display: none; }
+  .vs { color: var(--bad); }
+  .files { margin: 0; padding: 0 16px 12px 32px; font-family: ui-monospace, monospace; font-size: 0.78rem; color: var(--muted); }
+
+  .modal-bg { position: fixed; inset: 0; z-index: 10; background: rgba(5, 8, 20, 0.45); backdrop-filter: blur(6px); display: grid; place-items: center; }
+  .modal { padding: 24px; width: min(420px, 90vw); background: linear-gradient(135deg, rgba(40, 46, 80, 0.85), rgba(20, 24, 45, 0.8)); }
+  .modal h3 { margin: 0 0 6px; }
+  .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+  .danger { background: rgba(255, 110, 95, 0.75); border: 1px solid rgba(255, 255, 255, 0.3); border-radius: 999px; padding: 8px 16px; cursor: pointer; }
+
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 12px 20px; border-radius: 16px; font-size: 0.9rem; max-width: 80vw; }
 </style>

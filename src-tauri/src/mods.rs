@@ -7,7 +7,7 @@
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 #[derive(Debug, Deserialize, Default)]
 struct ModDb {
@@ -40,8 +40,10 @@ pub enum ModSource {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ModInfo {
-    /// Name wie BeamNG ihn intern führt (Dateiname klein, ohne .zip)
+    /// Schlüssel in `db.json` (normalerweise Dateiname klein, ohne .zip)
     pub name: String,
+    /// Vollständiger Pfad zur Zip-Datei bzw. zum entpackten Ordner
+    pub path: PathBuf,
     pub file_name: String,
     pub source: ModSource,
     pub size_bytes: u64,
@@ -50,7 +52,7 @@ pub struct ModInfo {
     pub repo_id: Option<String>,
 }
 
-fn mod_key(file_name: &str) -> String {
+pub fn mod_key(file_name: &str) -> String {
     file_name.trim_end_matches(".zip").trim_end_matches(".ZIP").to_lowercase()
 }
 
@@ -76,10 +78,10 @@ pub fn list_mods(mods_folder: &Path) -> Result<Vec<ModInfo>, String> {
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
     // Fallback-Index über den Dateinamen, falls der Schlüssel abweicht
-    let by_file: HashMap<String, &DbEntry> = db
+    let by_file: HashMap<String, (&String, &DbEntry)> = db
         .mods
-        .values()
-        .filter_map(|e| e.filename.as_ref().map(|f| (f.rsplit('/').next().unwrap_or(f).to_lowercase(), e)))
+        .iter()
+        .filter_map(|(k, e)| e.filename.as_ref().map(|f| (f.rsplit('/').next().unwrap_or(f).to_lowercase(), (k, e))))
         .collect();
 
     let mut out = vec![];
@@ -92,11 +94,18 @@ pub fn list_mods(mods_folder: &Path) -> Result<Vec<ModInfo>, String> {
             if !(is_zip || (want_dirs && path.is_dir())) {
                 continue;
             }
-            let name = mod_key(&file_name);
-            let entry = db.mods.get(&name).or_else(|| by_file.get(&file_name.to_lowercase()).copied());
+            let derived = mod_key(&file_name);
+            let (name, entry) = match db.mods.get(&derived) {
+                Some(e) => (derived, Some(e)),
+                None => match by_file.get(&file_name.to_lowercase()) {
+                    Some((k, e)) => ((*k).clone(), Some(*e)),
+                    None => (derived, None),
+                },
+            };
             let size_bytes = if is_zip { e.metadata().map(|m| m.len()).unwrap_or(0) } else { dir_size(&path) };
             out.push(ModInfo {
                 name,
+                path: path.clone(),
                 file_name,
                 source: source.clone(),
                 size_bytes,

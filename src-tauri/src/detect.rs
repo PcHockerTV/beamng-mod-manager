@@ -18,6 +18,8 @@ pub enum InstallKind {
     Native,
     Proton,
     Windows,
+    /// Von Hand ausgewählter Ordner
+    Custom,
 }
 
 #[derive(Debug, Clone, Serialize)]

@@ -5,7 +5,7 @@ Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + Svel
 ## Stand
 
 - [x] Schritt 1: Spielerkennung, Mod-Liste (nur lesen), Glas-Oberfläche
-- [ ] Schritt 2: Aktivieren/Deaktivieren, Löschen, Konflikterkennung, manuelle Ordnerwahl
+- [x] Schritt 2: Aktivieren/Deaktivieren, Löschen (Papierkorb), Konflikterkennung, manuelle Ordnerwahl
 - [ ] Schritt 3: Installieren/Updaten aus BeamNG-Repo und Modland
 - [ ] Schritt 4: AppImage + Windows-Installer per GitHub Actions
 
@@ -38,7 +38,12 @@ Steam-App-ID 284160. Steam-Bibliotheken stehen in `steamapps/libraryfolders.vdf`
 
 **`mods/db.json`:** wird vom Spiel gepflegt. `mods.<name>.active` steuert, ob ein Mod geladen wird.
 Repo-Abos liegen in `mods/repo/`, Handinstalliertes direkt in `mods/`, entpackte Mods in `mods/unpacked/`.
-Änderungen sollten nur bei geschlossenem Spiel passieren, sonst überschreibt BeamNG sie.
+Änderungen sollten nur bei geschlossenem Spiel passieren, sonst überschreibt BeamNG sie. Die App sperrt
+deshalb alle Änderungen, solange ein `BeamNG.drive*`-Prozess läuft, und legt vor jedem Schreiben
+`db.json.bak` an.
+
+**Konflikte:** Zwei Mods, die dieselbe Datei (Groß-/Kleinschreibung egal) mitbringen. Dateien im
+Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nicht.
 
 **Offizielles Repo:** keine öffentliche API. Das Spiel nutzt intern `api.beamng.com` mit einem Token,
 das die Engine erzeugt. Mod-Seiten haben die Form `beamng.com/resources/<slug>.<id>/`; Downloads gehen
