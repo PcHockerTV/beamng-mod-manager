@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { detectInstalls, listMods, type GameInstall, type ModInfo } from "$lib/api";
+  import { detectInstalls, listMods, inTauri, type GameInstall, type ModInfo } from "$lib/api";
 
   let installs = $state<GameInstall[]>([]);
   let selected = $state<GameInstall | null>(null);
@@ -60,9 +60,9 @@
       <p class="muted">Keine Installation gefunden. Manuelle Auswahl kommt in Schritt 2.</p>
     {/if}
     {#each installs as gi}
-      <button class="install" class:active={gi === selected} onclick={() => select(gi)} title={gi.userFolder}>
+      <button class="install" class:active={gi === selected} onclick={() => select(gi)} title={gi.modsFolder}>
         <span class="kind">{kindLabel[gi.kind]}</span>
-        <span class="path">{gi.userFolder}</span>
+        <span class="path">{gi.modsFolder}</span>
         {#if !gi.modsFolderExists}<span class="warn">noch kein mods-Ordner</span>{/if}
       </button>
     {/each}
@@ -73,10 +73,12 @@
       <div>
         <h2>Mods</h2>
         <p class="muted">{mods.length} installiert · {activeCount} aktiv</p>
+        {#if selected}<p class="fullpath" title={selected.modsFolder}>{selected.modsFolder}</p>{/if}
       </div>
       <input class="search" placeholder="Suchen …" bind:value={query} />
     </header>
 
+    {#if !inTauri}<p class="demo">Demo-Daten: Die Seite läuft im Browser statt in der App.</p>{/if}
     {#if error}<p class="error">{error}</p>{/if}
 
     <ul class="mods">
@@ -144,6 +146,8 @@
   .search::placeholder { color: var(--muted); }
   .search:focus { border-color: var(--accent); }
   .error { color: #ff8a8a; }
+  .fullpath { margin: 4px 0 0; font-size: 0.75rem; color: var(--muted); font-family: ui-monospace, monospace; word-break: break-all; user-select: text; }
+  .demo { margin: 0 0 12px; padding: 8px 14px; border-radius: 12px; background: rgba(255, 196, 107, 0.18); color: #ffd99a; font-size: 0.85rem; }
 
   .mods { list-style: none; margin: 0; padding: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
   .glass-row { display: grid; grid-template-columns: 14px 1fr auto 80px; align-items: center; gap: 14px; padding: 13px 16px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); }

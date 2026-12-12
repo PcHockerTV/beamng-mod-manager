@@ -18,7 +18,7 @@ export interface ModInfo {
   repoId: string | null;
 }
 
-const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+export const inTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
 
 // Beispieldaten, damit die Oberfläche auch im normalen Browser (npm run dev) etwas zeigt.
 const demoInstalls: GameInstall[] = [
