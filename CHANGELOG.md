@@ -12,6 +12,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 - **Andere Website:** Statt eines festen zweiten Shops öffnet „Andere Website“ eine beliebige Adresse im eingebauten Browser. Downloads landen wie gewohnt direkt im Mod-Ordner.
 - **Lesezeichen:** Seiten lassen sich im Browserfenster mit ☆ oder im Dialog „Andere Website“ merken und von dort wieder öffnen.
 - **Adressfeld** in der Leiste des Browserfensters.
+- **Download-Verlauf:** Unter ⬇ in der Browserleiste und links in der App steht, was in dieser Sitzung heruntergeladen wurde, was noch lädt und was fehlgeschlagen ist (mit Grund). Bei einem neuen Fehler klappt die Liste im Browserfenster von selbst auf.
 
 ### Geändert
 - Die feste Verknüpfung zu einer Mod-Seite eines Drittanbieters ist entfernt. Bereits installierte Mods von dort bleiben erhalten und laufen jetzt unter „Web“.

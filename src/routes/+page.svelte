@@ -7,6 +7,7 @@
     setStoreTargets, copyMod, exportBackup, importBackup, onProgress, type Progress,
     openFolder, revealMod, getAliases, setAlias, getThumbs, beamngIcon,
     getBookmarks, addBookmark, removeBookmark, onBookmarksChanged, setLanguage, type Bookmark,
+    getDownloads, clearDownloads, onDownloadsChanged, type DownloadEntry,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
   import { t, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
@@ -44,6 +45,13 @@
   let showWeb = $state(false);
   let webUrl = $state("");
   let bookmarks = $state<Bookmark[]>([]);
+  let downloads = $state<DownloadEntry[]>([]);
+  let showDownloads = $state(false);
+  let dlRunning = $derived(downloads.filter((d) => d.status === "running").length);
+  let dlErrors = $derived(downloads.filter((d) => d.status === "error").length);
+  async function loadDownloads() {
+    downloads = await getDownloads().catch(() => []);
+  }
 
   $effect(() => {
     const l = lang();
@@ -420,6 +428,9 @@
     let unlistenMarks = () => {};
     onProgress((p) => (progress = p)).then((u) => (unlistenProgress = u));
     onBookmarksChanged(() => showWeb && loadBookmarks()).then((u) => (unlistenMarks = u));
+    let unlistenDl = () => {};
+    loadDownloads();
+    onDownloadsChanged(loadDownloads).then((u) => (unlistenDl = u));
     onStoreEvents(
       (ev) => {
         showToast(ev.message);
@@ -427,7 +438,7 @@
       },
       (msg) => showToast(msg),
     ).then((u) => (unlisten = u));
-    return () => (clearInterval(timer), unlisten(), unlistenProgress(), unlistenMarks());
+    return () => (clearInterval(timer), unlisten(), unlistenProgress(), unlistenMarks(), unlistenDl());
   });
 </script>
 
@@ -482,6 +493,14 @@
     <button class="store-btn" onclick={openWeb}>
       <span class="kind">{t("otherSite")}</span><span class="path">{t("otherSiteSub")}</span>
     </button>
+    {#if downloads.length}
+      <button class="store-btn dl-btn" class:bad={dlErrors} onclick={() => (showDownloads = true)}>
+        <span class="kind">⬇ {t("downloads")}</span>
+        <span class="path">
+          {t("dlSummary", { n: downloads.length })}{#if dlRunning} · {t("dlRunning", { n: dlRunning })}{/if}{#if dlErrors} · <b>{t("dlErrors", { n: dlErrors })}</b>{/if}
+        </span>
+      </button>
+    {/if}
     {#if inTauri}
       <button class="ghost" onclick={installZip}>{t("installZip")}</button>
     {/if}
@@ -785,6 +804,34 @@
   </div>
 {/if}
 
+{#if showDownloads}
+  <div class="modal-bg" role="presentation" onclick={() => (showDownloads = false)}>
+    <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (showDownloads = false)}>
+      <h3>{t("downloads")}</h3>
+      <p class="muted small">{t("dlHint")}</p>
+      {#if downloads.length}
+        <ul class="dl-list">
+          {#each [...downloads].reverse() as d (d.id)}
+            <li class={d.status}>
+              <span class="ic">{d.status === "ok" ? "✓" : d.status === "error" ? "✕" : "…"}</span>
+              <span class="txt">
+                <span class="nm" title={d.name}>{d.name}</span>
+                <span class="msg">{d.status === "running" ? t("dlBusy") : d.message}</span>
+              </span>
+            </li>
+          {/each}
+        </ul>
+      {:else}
+        <p class="muted">{t("dlEmpty")}</p>
+      {/if}
+      <div class="modal-actions">
+        <button class="ghost" disabled={!downloads.some((d) => d.status !== "running")} onclick={() => clearDownloads().then(loadDownloads)}>{t("clearList")}</button>
+        <button class="primary" onclick={() => (showDownloads = false)}>{t("close")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if toast}<div class="glass toast">{toast}</div>{/if}
 
 <style>
@@ -933,6 +980,17 @@
   .tile-body .name { flex-wrap: wrap; }
   .tile-foot { display: flex; align-items: center; gap: 10px; }
   .tile-foot .size { margin-left: auto; }
+  .dl-btn.bad { border-color: rgba(255, 138, 122, 0.6); }
+  .dl-btn b { color: #ffb3a8; font-weight: 600; }
+  .dl-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; }
+  .dl-list li { display: flex; gap: 10px; align-items: flex-start; padding: 9px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); }
+  .dl-list .ic { width: 14px; flex: none; text-align: center; }
+  .dl-list .ok .ic { color: #4ee6a5; }
+  .dl-list .error { border-color: rgba(255, 138, 122, 0.45); }
+  .dl-list .error .ic, .dl-list .error .msg { color: #ffb3a8; }
+  .dl-list .txt { display: flex; flex-direction: column; min-width: 0; }
+  .dl-list .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .dl-list .msg { font-size: 0.75rem; color: var(--muted); word-break: break-word; }
   .lang { margin: auto 6px 0; padding-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .lang select { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 5px 10px; color: inherit; font: inherit; font-size: 0.8rem; outline: none; cursor: pointer; }
   .lang option { background: #1c2140; color: #f4f6fb; }

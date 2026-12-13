@@ -39,6 +39,8 @@ Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nich
   fragt nach einer Adresse oder einem Lesezeichen. Die Leiste im Fenster hat ein Adressfeld und ☆ zum
   Merken von Seiten (`<App-Daten>/bookmarks.json`). Jeder Download wird abgefangen, geprüft (muss eine
   Zip sein) und landet direkt im Mod-Ordner der links ausgewählten Installation. Zip-in-Zip-Pakete werden ausgepackt.
+- **Download-Verlauf:** ⬇ in der Browserleiste (und links in der App) zeigt alle Downloads dieser Sitzung mit
+  Status und Fehlergrund. Die Liste lebt nur im Speicher und ist nach dem Beenden weg.
   Nicht-Zips (.rar, .7z) werden abgelehnt.
 - **Herkunft:** Die App merkt sich in `<App-Daten>/installed.json`, woher ein Mod kam.
 - **Updates:** Für Mods von beamng.com wird die Mod-Seite abgefragt (`/resources/<id>/`) und die

@@ -129,6 +129,23 @@ export async function onBookmarksChanged(cb: () => void): Promise<() => void> {
   const { listen } = await import("@tauri-apps/api/event");
   return listen("bookmarks-changed", () => cb());
 }
+export interface DownloadEntry { id: number; name: string; status: "running" | "ok" | "error"; message: string; startedAt: number }
+export async function getDownloads(): Promise<DownloadEntry[]> {
+  if (!inTauri) return [
+    { id: 1, name: "drift_park.zip", status: "ok", message: "drift_park.zip", startedAt: 0 },
+    { id: 2, name: "big_map.rar", status: "error", message: "„big_map.rar“ ist keine Zip-Datei. BeamNG lädt nur .zip-Mods.", startedAt: 0 },
+    { id: 3, name: "new_car.zip", status: "running", message: "", startedAt: 0 },
+  ];
+  return invoke("get_downloads");
+}
+export async function clearDownloads(): Promise<void> {
+  if (inTauri) await invoke("clear_downloads");
+}
+export async function onDownloadsChanged(cb: () => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen("downloads-changed", () => cb());
+}
 export async function setLanguage(lang: string): Promise<void> {
   if (inTauri) await invoke("set_language", { lang });
 }

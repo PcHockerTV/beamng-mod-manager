@@ -8,6 +8,7 @@
 
 use crate::i18n::t;
 use crate::{bookmarks, record_meta, store, tmp_dir, AppState, StoreEvent};
+use serde::Serialize;
 use std::path::PathBuf;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -18,13 +19,77 @@ const CLOSE_URL: &str = "https://bmm.invalid/close";
 pub const BEAMNG_START: &str = "https://www.beamng.com/resources/";
 const BOOKMARK_ADD_URL: &str = "https://bmm.invalid/bookmark/add";
 const BOOKMARK_REMOVE_URL: &str = "https://bmm.invalid/bookmark/remove";
+const DOWNLOADS_CLEAR_URL: &str = "https://bmm.invalid/downloads/clear";
 
 /// Laufender Download über das Download-Ereignis der WebView
 pub struct Pending {
+    pub id: u64,
     pub url: Url,
     pub page: Option<Url>,
     pub name: String,
     pub mods_folders: Vec<PathBuf>,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum DlStatus {
+    Running,
+    Ok,
+    Error,
+}
+
+/// Ein Eintrag im Download-Verlauf dieser Sitzung.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DownloadEntry {
+    pub id: u64,
+    pub name: String,
+    pub status: DlStatus,
+    /// Fehlermeldung bzw. installierte Dateien
+    pub message: String,
+    pub started_at: u64,
+}
+
+fn name_from_url(url: &Url) -> String {
+    url.path_segments()
+        .and_then(|mut s| s.rfind(|p| !p.is_empty()).map(store::urlencoding_decode))
+        .filter(|n| n != "download")
+        .unwrap_or_else(|| url.host_str().unwrap_or("Download").to_string())
+}
+
+fn downloads_json(app: &AppHandle) -> String {
+    serde_json::to_string(&*app.state::<AppState>().downloads.lock().unwrap()).unwrap_or_else(|_| "[]".into())
+}
+
+/// Browserleiste und Hauptfenster über den neuen Stand informieren.
+pub fn downloads_changed(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.eval(format!("window.__bmmDownloads && window.__bmmDownloads({})", downloads_json(app)));
+    }
+    let _ = app.emit_to("main", "downloads-changed", ());
+}
+
+fn dl_start(app: &AppHandle, name: String) -> u64 {
+    let state = app.state::<AppState>();
+    let id = {
+        let mut list = state.downloads.lock().unwrap();
+        let id = list.last().map(|d| d.id + 1).unwrap_or(1);
+        list.push(DownloadEntry { id, name, status: DlStatus::Running, message: String::new(), started_at: store::now() });
+        id
+    };
+    downloads_changed(app);
+    id
+}
+
+fn dl_finish(app: &AppHandle, id: u64, status: DlStatus, name: Option<String>, message: String) {
+    if let Some(d) = app.state::<AppState>().downloads.lock().unwrap().iter_mut().find(|d| d.id == id) {
+        d.status = status;
+        d.message = message;
+        if let Some(n) = name {
+            d.name = n;
+        }
+    }
+    downloads_changed(app);
 }
 
 /// Texte der Leiste in der aktuellen Sprache (als JSON für das Seitenskript).
@@ -42,6 +107,10 @@ fn labels_json() -> String {
         "address": t("Adresse eingeben …", "Enter address …"),
         "done": t("Fertig", "Done"),
         "doneTitle": t("Fenster schließen und zurück zur App", "Close window and return to the app"),
+        "downloads": t("Downloads dieser Sitzung", "Downloads this session"),
+        "noDownloads": t("Noch nichts heruntergeladen", "Nothing downloaded yet"),
+        "running": t("lädt …", "downloading …"),
+        "clear": t("Liste leeren", "Clear list"),
     })
     .to_string()
 }
@@ -49,7 +118,7 @@ fn labels_json() -> String {
 /// Aktualisiert Texte und Lesezeichen in der offenen Seite.
 fn update_js(app: &AppHandle) -> String {
     let marks = serde_json::to_string(&bookmarks::load(app)).unwrap_or_else(|_| "[]".into());
-    format!("window.__bmmUpdate && window.__bmmUpdate({}, {marks})", labels_json())
+    format!("window.__bmmUpdate && window.__bmmUpdate({}, {marks}, {})", labels_json(), downloads_json(app))
 }
 
 /// Wird in jede Seite des Fensters eingefügt: Leiste unten rechts + Meldungsfeld.
@@ -57,7 +126,7 @@ fn toolbar_js() -> String {
     format!(
         r#"(function () {{
   if (window.top !== window.self) return;
-  var L = {labels}, B = [], open = false;
+  var L = {labels}, B = [], D = [], open = false;
   function go(u) {{ location.href = u; }}
   function el(tag, cls, text) {{ var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }}
   function btn(text, title, fn, cls) {{
@@ -74,7 +143,12 @@ fn toolbar_js() -> String {
     bar.appendChild(btn('→', L.fwd, function () {{ history.forward(); }}));
     bar.appendChild(btn('⟳', L.reload, function () {{ location.reload(); }}));
     bar.appendChild(btn('BeamNG', L.repo, function () {{ go('{beamng}'); }}));
-    bar.appendChild(btn(marked() ? '★' : '☆', L.bookmarks, function () {{ open = !open; render(); }}, open ? 'on' : ''));
+    bar.appendChild(btn(marked() ? '★' : '☆', L.bookmarks, function () {{ open = open === 'bm' ? false : 'bm'; render(); }}, open === 'bm' ? 'on' : ''));
+    var busy = D.filter(function (d) {{ return d.status === 'running'; }}).length;
+    var bad = D.filter(function (d) {{ return d.status === 'error'; }}).length;
+    var dl = btn('⬇' + (D.length ? ' ' + (busy ? busy + '…' : D.length) : ''), L.downloads, function () {{ open = open === 'dl' ? false : 'dl'; render(); }},
+      (open === 'dl' ? 'on ' : '') + (bad ? 'bad' : busy ? 'busy' : ''));
+    bar.appendChild(dl);
     var input = el('input'); input.placeholder = L.address; input.spellcheck = false;
     input.addEventListener('keydown', function (e) {{
       e.stopPropagation();
@@ -89,6 +163,22 @@ fn toolbar_js() -> String {
     menu.textContent = '';
     menu.style.display = open ? 'flex' : 'none';
     if (!open) return;
+    if (open === 'dl') {{
+      menu.appendChild(el('span', 'head', L.downloads));
+      if (!D.length) menu.appendChild(el('span', 'none', L.noDownloads));
+      D.slice().reverse().forEach(function (d) {{
+        var row = el('div', 'dl ' + d.status);
+        row.appendChild(el('span', 'ic', d.status === 'ok' ? '✓' : d.status === 'error' ? '✕' : '…'));
+        var txt = el('div', 'txt');
+        txt.appendChild(el('span', 'nm', d.name));
+        txt.appendChild(el('span', 'msg', d.status === 'running' ? L.running : d.message));
+        row.title = d.message || d.name;
+        row.appendChild(txt);
+        menu.appendChild(row);
+      }});
+      if (D.some(function (d) {{ return d.status !== 'running'; }})) menu.appendChild(btn(L.clear, '', function () {{ go('{dl_clear}'); }}, 'act'));
+      return;
+    }}
     var here = location.href;
     menu.appendChild(marked()
       ? btn(L.remove, '', function () {{ go('{bm_remove}?u=' + encodeURIComponent(here)); }}, 'act')
@@ -123,6 +213,17 @@ fn toolbar_js() -> String {
       #__bmm_menu .act{{color:#ffd76a}}
       #__bmm_menu .cur{{background:rgba(255,255,255,.1)}}
       #__bmm_menu .none{{color:rgba(244,246,251,.6);padding:7px 12px}}
+      #__bmm_menu .head{{color:rgba(244,246,251,.6);padding:4px 12px;font-size:11px;text-transform:uppercase;letter-spacing:.1em}}
+      #__bmm_menu .dl{{display:flex;gap:10px;align-items:flex-start;padding:7px 12px;color:#f4f6fb}}
+      #__bmm_menu .dl .ic{{width:14px;flex:none;text-align:center}}
+      #__bmm_menu .dl.ok .ic{{color:#4ee6a5}}
+      #__bmm_menu .dl.error .ic{{color:#ff8a7a}}
+      #__bmm_menu .dl .txt{{display:flex;flex-direction:column;min-width:0}}
+      #__bmm_menu .dl .nm{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
+      #__bmm_menu .dl .msg{{font-size:11px;color:rgba(244,246,251,.6);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
+      #__bmm_menu .dl.error .msg{{color:#ffb3a8}}
+      #__bmm_bar .busy{{background:rgba(120,160,255,.35)}}
+      #__bmm_bar .bad{{background:rgba(255,138,122,.45)}}
       #__bmm_toast{{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:2147483647;
         padding:11px 18px;border-radius:14px;background:rgba(20,24,45,.85);color:#f4f6fb;
         backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.25);font:500 14px system-ui,sans-serif;
@@ -139,7 +240,14 @@ fn toolbar_js() -> String {
     }});
     render();
   }}
-  window.__bmmUpdate = function (labels, marks) {{ L = labels; B = marks || []; mount(); render(); }};
+  window.__bmmUpdate = function (labels, marks, downloads) {{ L = labels; B = marks || []; D = downloads || []; mount(); render(); }};
+  window.__bmmDownloads = function (downloads) {{
+    function errs(list) {{ return list.filter(function (d) {{ return d.status === 'error'; }}).length; }}
+    var more = errs(downloads || []) > errs(D);
+    D = downloads || [];
+    if (more) open = 'dl'; // neuer Fehler: Liste aufklappen, damit man ihn nicht verpasst
+    mount(); render();
+  }};
   window.__bmmToast = function (msg, ok) {{
     mount();
     var t = document.getElementById('__bmm_toast');
@@ -173,6 +281,7 @@ fn toolbar_js() -> String {
         close = CLOSE_URL,
         bm_add = BOOKMARK_ADD_URL,
         bm_remove = BOOKMARK_REMOVE_URL,
+        dl_clear = DOWNLOADS_CLEAR_URL,
     )
 }
 
@@ -219,8 +328,9 @@ fn notify(app: &AppHandle, ok: Option<bool>, msg: &str) {
 
 /// Heruntergeladene Datei installieren (ins erste Ziel, dann in die weiteren kopieren),
 /// Herkunft merken, alle informieren.
-fn finish(app: &AppHandle, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folders: Vec<PathBuf>) {
+fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folders: Vec<PathBuf>) {
     let Some(first) = mods_folders.first().cloned() else { return };
+    let dl_name = result.as_ref().ok().map(|(_, n)| n.clone());
     let folder = first.to_string_lossy().into_owned();
     let installed = result.and_then(|(file, name)| {
         let files = store::install_file(&file, &first, &name)?;
@@ -254,6 +364,8 @@ fn finish(app: &AppHandle, result: Result<(PathBuf, String), String>, req_url: &
         }
         Err(e) => StoreEvent { ok: false, message: e, mods_folder: folder, files: vec![] },
     };
+    let detail = if ev.ok { ev.files.join(", ") } else { ev.message.clone() };
+    dl_finish(app, id, if ev.ok { DlStatus::Ok } else { DlStatus::Error }, dl_name, detail);
     notify(app, Some(ev.ok), &ev.message);
     let _ = app.emit_to("main", "store-installed", ev);
 }
@@ -274,9 +386,10 @@ fn fetch_ourselves(app: AppHandle, url: Url) {
     }
     let page = app.state::<AppState>().page.lock().unwrap().clone();
     std::thread::spawn(move || {
+        let id = dl_start(&app, name_from_url(&url));
         notify(&app, None, t("Lade herunter …", "Downloading …"));
         let res = tmp_dir(&app).and_then(|dir| store::http().and_then(|c| store::download_url(&c, &url, page.as_ref(), &dir)));
-        finish(&app, res, &url, page, mods_folders);
+        finish(&app, id, res, &url, page, mods_folders);
     });
 }
 
@@ -305,6 +418,12 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
             }
         })
         .on_navigation(move |url| {
+            if url.as_str().starts_with(DOWNLOADS_CLEAR_URL) {
+                nav_app.state::<AppState>().downloads.lock().unwrap().retain(|d| d.status == DlStatus::Running);
+                let app = nav_app.clone();
+                std::thread::spawn(move || downloads_changed(&app));
+                return false;
+            }
             if url.as_str().starts_with(BOOKMARK_ADD_URL) || url.as_str().starts_with(BOOKMARK_REMOVE_URL) {
                 let app = nav_app.clone();
                 let url = url.clone();
@@ -370,7 +489,8 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
                         real.clone()
                     };
                     let page = state.page.lock().unwrap().clone();
-                    state.pending.lock().unwrap().insert(real, Pending { url: url.clone(), page, name, mods_folders });
+                    let id = dl_start(&dl_app, name.clone());
+                    state.pending.lock().unwrap().insert(real, Pending { id, url: url.clone(), page, name, mods_folders });
                     notify(&dl_app, None, t("Lade herunter …", "Downloading …"));
                     true
                 }
@@ -396,7 +516,7 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
                                 .and_then(|dir| store::http().and_then(|c| store::download_url(&c, &p.url, p.page.as_ref(), &dir)))
                                 .map_err(|e| format!("{} „{}“: {e}", t("Download fehlgeschlagen:", "Download failed:"), p.name))
                         };
-                        finish(&app, res, &p.url, p.page, p.mods_folders);
+                        finish(&app, p.id, res, &p.url, p.page, p.mods_folders);
                     });
                     true
                 }

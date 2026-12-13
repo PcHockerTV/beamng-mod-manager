@@ -23,6 +23,8 @@ pub(crate) struct AppState {
     pub page: Mutex<Option<url::Url>>,
     pub pending: Mutex<HashMap<PathBuf, browser::Pending>>,
     pub meta_lock: Mutex<()>,
+    /// Downloads dieser Sitzung (nur im Speicher)
+    pub downloads: Mutex<Vec<browser::DownloadEntry>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -322,6 +324,18 @@ fn open_store(app: tauri::AppHandle, mods_folders: Vec<String>, url: Option<Stri
 }
 
 #[tauri::command]
+fn get_downloads(app: tauri::AppHandle) -> Vec<browser::DownloadEntry> {
+    app.state::<AppState>().downloads.lock().unwrap().clone()
+}
+
+/// Fertige und fehlgeschlagene Einträge entfernen, laufende bleiben.
+#[tauri::command]
+fn clear_downloads(app: tauri::AppHandle) {
+    app.state::<AppState>().downloads.lock().unwrap().retain(|d| d.status == browser::DlStatus::Running);
+    browser::downloads_changed(&app);
+}
+
+#[tauri::command]
 fn set_language(lang: String) {
     i18n::set(&lang);
 }
@@ -447,6 +461,8 @@ pub fn run() {
             get_thumbs,
             open_store,
             set_language,
+            get_downloads,
+            clear_downloads,
             get_bookmarks,
             add_bookmark,
             remove_bookmark,

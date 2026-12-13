@@ -105,6 +105,14 @@ const de = {
   noBookmarks: "Noch keine Lesezeichen. Merken kannst du Seiten hier oder im Browserfenster mit ☆.",
   addBookmark: "☆ Merken",
   invalidUrl: "Das ist keine gültige Adresse.",
+  downloads: "Downloads dieser Sitzung",
+  dlSummary: "{n} Downloads",
+  dlRunning: "{n} laufen",
+  dlErrors: "{n} fehlgeschlagen",
+  dlBusy: "lädt …",
+  dlEmpty: "In dieser Sitzung wurde noch nichts heruntergeladen.",
+  dlHint: "Die Liste gibt es auch im Browserfenster unter ⬇. Sie wird beim Beenden der App geleert.",
+  clearList: "Liste leeren",
 };
 
 type Key = keyof typeof de;
@@ -214,6 +222,14 @@ const en: Record<Key, string> = {
   noBookmarks: "No bookmarks yet. Save pages here or in the browser window with ☆.",
   addBookmark: "☆ Save",
   invalidUrl: "That is not a valid address.",
+  downloads: "Downloads this session",
+  dlSummary: "{n} downloads",
+  dlRunning: "{n} running",
+  dlErrors: "{n} failed",
+  dlBusy: "downloading …",
+  dlEmpty: "Nothing has been downloaded in this session yet.",
+  dlHint: "The list is also in the browser window under ⬇. It is cleared when the app quits.",
+  clearList: "Clear list",
 };
 
 export type Lang = "de" | "en";
