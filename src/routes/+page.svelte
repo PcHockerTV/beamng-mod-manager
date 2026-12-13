@@ -53,6 +53,12 @@
   function closeMenu() {
     menuMod = null;
   }
+  // Mod merken, BEVOR das Menü zugeht: Danach ist menuMod (und alles, was daran hängt) null.
+  function menuAction(fn: (m: ModInfo) => unknown) {
+    const mod = menuMod;
+    closeMenu();
+    if (mod) fn(mod);
+  }
   let renaming = $state<string | null>(null);
   let renameValue = $state("");
   let brokenImg = $state<Record<string, boolean>>({});
@@ -622,18 +628,18 @@
 {#if menuMod}
   {@const m = menuMod}
   <div class="glass menu" role="menu" style="right: {menuPos.right}px; {menuPos.top !== undefined ? `top: ${menuPos.top}px` : `bottom: ${menuPos.bottom}px`}">
-    <button role="menuitem" onclick={() => startRename(m)}>Umbenennen</button>
+    <button role="menuitem" onclick={() => menuAction((mod) => startRename(mod))}>Umbenennen</button>
     {#if aliases[m.fileName]}
-      <button role="menuitem" onclick={() => { renameValue = ""; renaming = m.path; commitRename(m); closeMenu(); }}>Originalnamen zurück</button>
+      <button role="menuitem" onclick={() => menuAction((mod) => { renameValue = ""; renaming = mod.path; commitRename(mod); })}>Originalnamen zurück</button>
     {/if}
     {#if inTauri}
-      <button role="menuitem" onclick={() => { closeMenu(); revealMod(m.path).catch((e) => showToast(String(e))); }}>Im Ordner zeigen</button>
+      <button role="menuitem" onclick={() => menuAction((mod) => revealMod(mod.path).catch((e) => showToast(String(e))))}>Im Ordner zeigen</button>
     {/if}
     {#if installs.length > 1}
-      <button role="menuitem" onclick={() => { closeMenu(); copySource = m; }}>In andere Installation kopieren</button>
+      <button role="menuitem" onclick={() => menuAction((mod) => (copySource = mod))}>In andere Installation kopieren</button>
     {/if}
-    <button role="menuitem" onclick={() => { closeMenu(); selecting = true; picked.add(m.path); }}>Auswählen</button>
-    <button role="menuitem" class="danger-item" disabled={running} onclick={() => { closeMenu(); confirmDelete = [m]; }}>Löschen</button>
+    <button role="menuitem" onclick={() => menuAction((mod) => { selecting = true; picked.add(mod.path); })}>Auswählen</button>
+    <button role="menuitem" class="danger-item" disabled={running} onclick={() => menuAction((mod) => (confirmDelete = [mod]))}>Löschen</button>
   </div>
 {/if}
 

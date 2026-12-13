@@ -106,13 +106,33 @@ fn set_alias(app: tauri::AppHandle, mods_folder: String, file_name: String, alia
 }
 
 #[tauri::command]
-fn open_folder(path: String) -> Result<(), String> {
-    tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("Ordner ließ sich nicht öffnen: {e}"))
+async fn open_folder(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("Ordner ließ sich nicht öffnen: {e}"))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
+/// Mod im Dateimanager zeigen.
+/// Linux: Den Ordner, in dem der Mod liegt, normal öffnen. Das "Datei markieren" über D-Bus
+/// (FileManager1) meldet bei manchen Dateimanagern Erfolg, ohne ein Fenster zu zeigen.
+/// Windows: Explorer öffnen und die Datei markieren.
 #[tauri::command]
-fn reveal_mod(path: String) -> Result<(), String> {
-    tauri_plugin_opener::reveal_item_in_dir(&path).map_err(|e| format!("Ließ sich nicht anzeigen: {e}"))
+async fn reveal_mod(path: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        if cfg!(target_os = "linux") {
+            let dir = p.parent().ok_or("Kein übergeordneter Ordner.")?;
+            tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| format!("Ordner ließ sich nicht öffnen: {e}"))
+        } else {
+            tauri_plugin_opener::reveal_item_in_dir(&p)
+                .or_else(|_| tauri_plugin_opener::open_path(p.parent().unwrap_or(&p), None::<&str>))
+                .map_err(|e| format!("Ließ sich nicht anzeigen: {e}"))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Vorschaubilder für alle Mods eines Ordners (Dateiname -> Pfad im Cache).
