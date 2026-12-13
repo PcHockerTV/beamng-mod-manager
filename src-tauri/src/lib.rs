@@ -314,8 +314,10 @@ async fn import_backup(app: tauri::AppHandle, mods_folder: String, src: String) 
 }
 
 /// Öffnet (oder fokussiert) das Browserfenster: beamng.com oder eine beliebige Adresse.
+/// Muss async sein: Unter Windows (WebView2) blockiert das Erstellen eines Fensters in einem
+/// synchronen Befehl den Hauptthread, Ergebnis ist ein weißes, eingefrorenes Fenster.
 #[tauri::command]
-fn open_store(app: tauri::AppHandle, mods_folders: Vec<String>, url: Option<String>) -> Result<(), String> {
+async fn open_store(app: tauri::AppHandle, mods_folders: Vec<String>, url: Option<String>) -> Result<(), String> {
     let start = match url {
         Some(u) => bookmarks::normalize_url(&u).ok_or(i18n::t("Das ist keine gültige Adresse.", "That is not a valid address."))?,
         None => browser::BEAMNG_START.parse().unwrap(),
@@ -330,7 +332,7 @@ fn get_downloads(app: tauri::AppHandle) -> Vec<browser::DownloadEntry> {
 
 /// Fertige und fehlgeschlagene Einträge entfernen, laufende bleiben.
 #[tauri::command]
-fn clear_downloads(app: tauri::AppHandle) {
+async fn clear_downloads(app: tauri::AppHandle) {
     app.state::<AppState>().downloads.lock().unwrap().retain(|d| d.status == browser::DlStatus::Running);
     browser::downloads_changed(&app);
 }
