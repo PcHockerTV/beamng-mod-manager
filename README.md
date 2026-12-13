@@ -41,6 +41,7 @@ Planned next, no fixed dates:
 - [ ] **Settings page:** a dedicated place for settings. The language switch moves there, more options will follow.
 - [ ] **Mod categories:** detect whether a mod is a vehicle, a map or something else, and filter and sort by it.
 - [ ] **Remember window size:** the app opens at the size it was last closed with.
+- [ ] **BeamMP (idea, needs research):** check whether and how BeamMP can be supported: managing server mods and plugins (Lua resources), up to setting up a complete server with compatible mods.
 
 Ideas and bug reports are welcome as issues.
 

@@ -41,6 +41,7 @@ Was als Nächstes geplant ist, ohne festes Datum:
 - [ ] **Einstellungsseite:** ein eigener Bereich für Einstellungen. Die Sprachauswahl zieht dorthin um, weitere Optionen kommen dazu.
 - [ ] **Mod-Kategorien:** erkennen, ob ein Mod ein Fahrzeug, eine Karte oder etwas anderes ist, und danach filtern und sortieren.
 - [ ] **Fenstergröße merken:** Die App öffnet sich in der Größe, in der sie zuletzt geschlossen wurde.
+- [ ] **BeamMP (Idee, erst prüfen):** schauen, ob und wie sich BeamMP unterstützen lässt: Server-Mods und Plugins (Lua-Ressourcen) verwalten, bis hin zur kompletten Server-Einrichtung mit passenden Mods.
 
 Ideen und Fehlerberichte gern als Issue.
 
