@@ -22,25 +22,6 @@ Fertige Pakete gibt's unter **Releases**:
 - **Linux:** `.AppImage` (läuft überall: `chmod +x` und starten), `.rpm` für Fedora, `.deb` für Debian/Ubuntu
 - **Windows:** `…-setup.exe`
 
-## Recherche-Notizen
-
-**User-Ordner (dort liegt `mods/`):**
-
-| Variante | Pfad |
-|---|---|
-| Linux nativ | `~/.local/share/BeamNG/BeamNG.drive/current` |
-| Proton | `<Steam-Bibliothek>/steamapps/compatdata/284160/pfx/drive_c/users/steamuser/AppData/Local/BeamNG/BeamNG.drive/current` |
-| Windows | `%LOCALAPPDATA%\BeamNG\BeamNG.drive\current` |
-| Altes Layout | `.../BeamNG.drive/<version>` statt `current` |
-
-Steam-App-ID 284160. Steam-Bibliotheken stehen in `steamapps/libraryfolders.vdf`
-(gesucht in `~/.local/share/Steam`, `~/.steam`, Flatpak- und Snap-Steam; unter Windows über die Registry).
-
-**`mods/db.json`:** wird vom Spiel gepflegt. `mods.<name>.active` steuert, ob ein Mod geladen wird.
-Repo-Abos liegen in `mods/repo/`, Handinstalliertes direkt in `mods/`, entpackte Mods in `mods/unpacked/`.
-Änderungen sollten nur bei geschlossenem Spiel passieren, sonst überschreibt BeamNG sie. Die App sperrt
-deshalb alle Änderungen, solange ein `BeamNG.drive*`-Prozess läuft, und legt vor jedem Schreiben
-`db.json.bak` an.
 
 **Konflikte:** Zwei Mods, die dieselbe Datei (Groß-/Kleinschreibung egal) mitbringen. Dateien im
 Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nicht.
@@ -54,7 +35,7 @@ Veröffentlichung bei BeamNG nachfragen.
 **Modland:** keine API, kein RSS. Downloads liegen bei externen Hostern (z.B. Modsfire), also
 Seite parsen und Hoster-Link folgen. Fragil: jede Layout-Änderung kann das brechen.
 
-## Online-Quellen (Schritt 3)
+## Online-Quellen
 
 - **Eingebauter Browser:** „Mods finden“ öffnet beamng.com bzw. Modland in einem eigenen Fenster.
   Jeder Download wird abgefangen, geprüft (muss eine Zip sein) und landet direkt im Mod-Ordner der
