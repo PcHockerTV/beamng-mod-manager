@@ -31,7 +31,7 @@ struct DbEntry {
 pub enum ModSource {
     /// `mods/repo/` – vom Spiel aus dem offiziellen Repo abonniert
     Repo,
-    /// direkt in `mods/` abgelegt (z.B. Modland)
+    /// direkt in `mods/` abgelegt (z.B. von einer Website)
     Manual,
     /// entpackter Ordner in `mods/unpacked/`
     Unpacked,

@@ -1,21 +1,23 @@
-//! Das "Mods finden"-Fenster: echte Webseiten (beamng.com, Modland, Hoster) mit
-//! einer kleinen Navigationsleiste. Mod-Downloads werden abgefangen und installiert.
+//! Das "Mods finden"-Fenster: echte Webseiten (beamng.com oder eine eigene Adresse) mit
+//! einer kleinen Navigationsleiste samt Lesezeichen und Adressfeld. Mod-Downloads werden abgefangen und installiert.
 //!
 //! Drei Wege, wie ein Download bei uns ankommt:
 //! 1. Navigation auf einen Download-Link (beamng.com, direkte .zip/.rar/.7z) -> wir laden selbst.
 //! 2. Alles andere, was der Browser als Download behandelt -> Download-Ereignis der WebView.
 //! 3. Links, die einen neuen Tab öffnen wollen -> im selben Fenster öffnen (sonst passiert nichts).
 
-use crate::{record_meta, store, tmp_dir, AppState, StoreEvent};
+use crate::i18n::t;
+use crate::{bookmarks, record_meta, store, tmp_dir, AppState, StoreEvent};
 use std::path::PathBuf;
-use tauri::webview::{DownloadEvent, NewWindowResponse};
+use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
 pub const LABEL: &str = "store";
 const CLOSE_URL: &str = "https://bmm.invalid/close";
 pub const BEAMNG_START: &str = "https://www.beamng.com/resources/";
-pub const MODLAND_START: &str = "https://www.modland.net/beamng.drive-mods";
+const BOOKMARK_ADD_URL: &str = "https://bmm.invalid/bookmark/add";
+const BOOKMARK_REMOVE_URL: &str = "https://bmm.invalid/bookmark/remove";
 
 /// Laufender Download über das Download-Ereignis der WebView
 pub struct Pending {
@@ -25,48 +27,119 @@ pub struct Pending {
     pub mods_folders: Vec<PathBuf>,
 }
 
+/// Texte der Leiste in der aktuellen Sprache (als JSON für das Seitenskript).
+fn labels_json() -> String {
+    use crate::i18n::t;
+    serde_json::json!({
+        "back": t("Zurück", "Back"),
+        "fwd": t("Vor", "Forward"),
+        "reload": t("Neu laden", "Reload"),
+        "repo": t("BeamNG-Repo", "BeamNG repository"),
+        "bookmarks": t("Lesezeichen", "Bookmarks"),
+        "add": t("☆ Diese Seite merken", "☆ Bookmark this page"),
+        "remove": t("★ Lesezeichen entfernen", "★ Remove bookmark"),
+        "none": t("Noch keine Lesezeichen", "No bookmarks yet"),
+        "address": t("Adresse eingeben …", "Enter address …"),
+        "done": t("Fertig", "Done"),
+        "doneTitle": t("Fenster schließen und zurück zur App", "Close window and return to the app"),
+    })
+    .to_string()
+}
+
+/// Aktualisiert Texte und Lesezeichen in der offenen Seite.
+fn update_js(app: &AppHandle) -> String {
+    let marks = serde_json::to_string(&bookmarks::load(app)).unwrap_or_else(|_| "[]".into());
+    format!("window.__bmmUpdate && window.__bmmUpdate({}, {marks})", labels_json())
+}
+
 /// Wird in jede Seite des Fensters eingefügt: Leiste unten rechts + Meldungsfeld.
 fn toolbar_js() -> String {
     format!(
         r#"(function () {{
   if (window.top !== window.self) return;
+  var L = {labels}, B = [], open = false;
+  function go(u) {{ location.href = u; }}
+  function el(tag, cls, text) {{ var e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e; }}
+  function btn(text, title, fn, cls) {{
+    var b = el('button', cls, text); b.title = title || '';
+    b.addEventListener('click', function (e) {{ e.preventDefault(); e.stopPropagation(); fn(); }});
+    return b;
+  }}
+  function marked() {{ return B.some(function (b) {{ return b.url === location.href; }}); }}
+  function render() {{
+    var bar = document.getElementById('__bmm_bar');
+    if (!bar) return;
+    bar.textContent = '';
+    bar.appendChild(btn('←', L.back, function () {{ history.back(); }}));
+    bar.appendChild(btn('→', L.fwd, function () {{ history.forward(); }}));
+    bar.appendChild(btn('⟳', L.reload, function () {{ location.reload(); }}));
+    bar.appendChild(btn('BeamNG', L.repo, function () {{ go('{beamng}'); }}));
+    bar.appendChild(btn(marked() ? '★' : '☆', L.bookmarks, function () {{ open = !open; render(); }}, open ? 'on' : ''));
+    var input = el('input'); input.placeholder = L.address; input.spellcheck = false;
+    input.addEventListener('keydown', function (e) {{
+      e.stopPropagation();
+      if (e.key !== 'Enter') return;
+      var v = input.value.trim(); if (!v) return;
+      if (!/^https?:\/\//i.test(v)) v = 'https://' + v;
+      go(v);
+    }});
+    bar.appendChild(input);
+    bar.appendChild(btn(L.done, L.doneTitle, function () {{ go('{close}'); }}, 'done'));
+    var menu = document.getElementById('__bmm_menu');
+    menu.textContent = '';
+    menu.style.display = open ? 'flex' : 'none';
+    if (!open) return;
+    var here = location.href;
+    menu.appendChild(marked()
+      ? btn(L.remove, '', function () {{ go('{bm_remove}?u=' + encodeURIComponent(here)); }}, 'act')
+      : btn(L.add, '', function () {{ go('{bm_add}?u=' + encodeURIComponent(here) + '&t=' + encodeURIComponent(document.title || '')); }}, 'act'));
+    if (!B.length) menu.appendChild(el('span', 'none', L.none));
+    B.forEach(function (b) {{
+      var item = btn(b.title, b.url, function () {{ go(b.url); }});
+      if (b.url === here) item.className = 'cur';
+      menu.appendChild(item);
+    }});
+  }}
   function mount() {{
     if (document.getElementById('__bmm_bar') || !document.body) return;
     var css = document.createElement('style');
     css.textContent = `
-      #__bmm_bar{{position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;gap:4px;padding:6px;
+      #__bmm_bar{{position:fixed;right:16px;bottom:16px;z-index:2147483647;display:flex;align-items:center;gap:4px;padding:6px;
         border-radius:999px;background:rgba(20,24,45,.72);backdrop-filter:blur(18px) saturate(170%);
         -webkit-backdrop-filter:blur(18px) saturate(170%);border:1px solid rgba(255,255,255,.25);
         box-shadow:0 10px 30px rgba(0,0,0,.35);font:500 13px system-ui,sans-serif}}
-      #__bmm_bar button{{all:unset;cursor:pointer;color:#f4f6fb;padding:7px 12px;border-radius:999px}}
-      #__bmm_bar button:hover{{background:rgba(255,255,255,.16)}}
+      #__bmm_bar button,#__bmm_menu button{{all:unset;cursor:pointer;color:#f4f6fb;padding:7px 12px;border-radius:999px}}
+      #__bmm_bar button:hover,#__bmm_menu button:hover{{background:rgba(255,255,255,.16)}}
       #__bmm_bar .done{{background:rgba(78,230,165,.45)}}
+      #__bmm_bar .on{{background:rgba(255,255,255,.2)}}
+      #__bmm_bar input{{all:unset;width:190px;padding:6px 12px;border-radius:999px;color:#f4f6fb;
+        background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);font:500 13px system-ui,sans-serif}}
+      #__bmm_bar input::placeholder{{color:rgba(244,246,251,.55)}}
+      #__bmm_menu{{position:fixed;right:16px;bottom:70px;z-index:2147483647;display:none;flex-direction:column;gap:2px;padding:6px;
+        min-width:240px;max-width:420px;max-height:60vh;overflow:auto;border-radius:16px;background:rgba(20,24,45,.85);
+        backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.25);
+        box-shadow:0 10px 30px rgba(0,0,0,.35);font:500 13px system-ui,sans-serif}}
+      #__bmm_menu button{{border-radius:10px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
+      #__bmm_menu .act{{color:#ffd76a}}
+      #__bmm_menu .cur{{background:rgba(255,255,255,.1)}}
+      #__bmm_menu .none{{color:rgba(244,246,251,.6);padding:7px 12px}}
       #__bmm_toast{{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:2147483647;
         padding:11px 18px;border-radius:14px;background:rgba(20,24,45,.85);color:#f4f6fb;
         backdrop-filter:blur(18px);border:1px solid rgba(255,255,255,.25);font:500 14px system-ui,sans-serif;
         box-shadow:0 10px 30px rgba(0,0,0,.35);max-width:80vw;display:none}}`;
     document.head.appendChild(css);
-    var bar = document.createElement('div');
-    bar.id = '__bmm_bar';
-    var items = [
-      ['←', 'Zurück', function () {{ history.back(); }}],
-      ['→', 'Vor', function () {{ history.forward(); }}],
-      ['⟳', 'Neu laden', function () {{ location.reload(); }}],
-      ['BeamNG', 'BeamNG-Repo', function () {{ location.href = '{beamng}'; }}],
-      ['Modland', 'Modland', function () {{ location.href = '{modland}'; }}],
-      ['Fertig', 'Fenster schließen und zurück zur App', function () {{ location.href = '{close}'; }}, 'done']
-    ];
-    items.forEach(function (it) {{
-      var b = document.createElement('button');
-      b.textContent = it[0]; b.title = it[1]; if (it[3]) b.className = it[3];
-      b.addEventListener('click', function (e) {{ e.preventDefault(); e.stopPropagation(); it[2](); }});
-      bar.appendChild(b);
-    }});
-    var t = document.createElement('div');
-    t.id = '__bmm_toast';
+    var bar = el('div'); bar.id = '__bmm_bar';
+    var menu = el('div'); menu.id = '__bmm_menu';
+    var t = el('div'); t.id = '__bmm_toast';
+    document.body.appendChild(menu);
     document.body.appendChild(bar);
     document.body.appendChild(t);
+    document.addEventListener('click', function (e) {{
+      if (open && !menu.contains(e.target) && !bar.contains(e.target)) {{ open = false; render(); }}
+    }});
+    render();
   }}
+  window.__bmmUpdate = function (labels, marks) {{ L = labels; B = marks || []; mount(); render(); }};
   window.__bmmToast = function (msg, ok) {{
     mount();
     var t = document.getElementById('__bmm_toast');
@@ -78,7 +151,7 @@ fn toolbar_js() -> String {
     window.__bmmT = setTimeout(function () {{ t.style.display = 'none'; }}, ok === undefined ? 60000 : 6000);
   }};
   // Neue Tabs/Popups gibt es in diesem Fenster nicht: alles im selben Fenster öffnen.
-  // (Modland & Hoster öffnen Downloads und externe Seiten gern mit target="_blank" oder window.open.)
+  // (Datei-Hoster öffnen Downloads und externe Seiten gern mit target="_blank" oder window.open.)
   document.addEventListener('click', function (e) {{
     var a = e.target && e.target.closest ? e.target.closest('a[target]') : null;
     if (a && a.target !== '_self' && a.target !== '_top' && a.href) a.target = '_self';
@@ -86,7 +159,6 @@ fn toolbar_js() -> String {
   document.addEventListener('submit', function (e) {{
     if (e.target && e.target.target && e.target.target !== '_self') e.target.target = '_self';
   }}, true);
-  var _open = window.open;
   window.open = function (u) {{
     if (u && u !== 'about:blank') {{ location.href = u; return window; }}
     // window.open('') und später location setzen: Platzhalter liefern, der ins eigene Fenster umleitet
@@ -96,10 +168,38 @@ fn toolbar_js() -> String {
   }};
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 }})();"#,
+        labels = labels_json(),
         beamng = BEAMNG_START,
-        modland = MODLAND_START,
-        close = CLOSE_URL
+        close = CLOSE_URL,
+        bm_add = BOOKMARK_ADD_URL,
+        bm_remove = BOOKMARK_REMOVE_URL,
     )
+}
+
+/// Lesezeichen-Klick in der Leiste: speichern/entfernen, Leiste und Hauptfenster aktualisieren.
+fn handle_bookmark(app: &AppHandle, url: &Url) {
+    let q = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
+    let Some(target) = q("u") else { return };
+    let adding = url.as_str().starts_with(BOOKMARK_ADD_URL);
+    let res = if adding {
+        match bookmarks::normalize_url(&target) {
+            Some(u) => bookmarks::add(app, &u, q("t").as_deref()),
+            None => Err(crate::i18n::t("Das ist keine gültige Adresse.", "That is not a valid address.").into()),
+        }
+    } else {
+        bookmarks::remove(app, &target)
+    };
+    if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.eval(update_js(app));
+    }
+    match res {
+        Ok(_) => {
+            let msg = if adding { crate::i18n::t("Lesezeichen gespeichert.", "Bookmark saved.") } else { crate::i18n::t("Lesezeichen entfernt.", "Bookmark removed.") };
+            notify(app, Some(true), msg);
+            let _ = app.emit_to("main", "bookmarks-changed", ());
+        }
+        Err(e) => notify(app, Some(false), &e),
+    }
 }
 
 /// Meldung im Browserfenster und im Hauptfenster anzeigen.
@@ -149,8 +249,8 @@ fn finish(app: &AppHandle, result: Result<(PathBuf, String), String>, req_url: &
             for mf in &mods_folders {
                 let _ = record_meta(app, mf, &files, meta.clone());
             }
-            let wo = if mods_folders.len() > 1 { format!(" ({} Installationen)", mods_folders.len()) } else { String::new() };
-            StoreEvent { ok: true, message: format!("Installiert: {}{wo}", files.join(", ")), mods_folder: folder, files }
+            let wo = if mods_folders.len() > 1 { format!(" ({} {})", mods_folders.len(), t("Installationen", "installations")) } else { String::new() };
+            StoreEvent { ok: true, message: format!("{}: {}{wo}", t("Installiert", "Installed"), files.join(", ")), mods_folder: folder, files }
         }
         Err(e) => StoreEvent { ok: false, message: e, mods_folder: folder, files: vec![] },
     };
@@ -174,7 +274,7 @@ fn fetch_ourselves(app: AppHandle, url: Url) {
     }
     let page = app.state::<AppState>().page.lock().unwrap().clone();
     std::thread::spawn(move || {
-        notify(&app, None, "Lade herunter …");
+        notify(&app, None, t("Lade herunter …", "Downloading …"));
         let res = tmp_dir(&app).and_then(|dir| store::http().and_then(|c| store::download_url(&c, &url, page.as_ref(), &dir)));
         finish(&app, res, &url, page, mods_folders);
     });
@@ -184,6 +284,7 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
     set_targets(app, mods_folders);
 
     if let Some(w) = app.get_webview_window(LABEL) {
+        let _ = w.set_title(t("Mods finden – Downloads landen automatisch im Mod-Ordner", "Find mods – downloads go straight into the mods folder"));
         w.navigate(start).map_err(|e| e.to_string())?;
         let _ = w.show();
         let _ = w.set_focus();
@@ -193,11 +294,23 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
     let nav_app = app.clone();
     let new_app = app.clone();
     let dl_app = app.clone();
+    let load_app = app.clone();
     WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(start))
-        .title("Mods finden – Downloads landen automatisch im Mod-Ordner")
+        .title(t("Mods finden – Downloads landen automatisch im Mod-Ordner", "Find mods – downloads go straight into the mods folder"))
         .inner_size(1200.0, 820.0)
         .initialization_script(toolbar_js())
+        .on_page_load(move |w, payload| {
+            if payload.event() == PageLoadEvent::Finished {
+                let _ = w.eval(update_js(&load_app));
+            }
+        })
         .on_navigation(move |url| {
+            if url.as_str().starts_with(BOOKMARK_ADD_URL) || url.as_str().starts_with(BOOKMARK_REMOVE_URL) {
+                let app = nav_app.clone();
+                let url = url.clone();
+                std::thread::spawn(move || handle_bookmark(&app, &url));
+                return false;
+            }
             if url.as_str().starts_with(CLOSE_URL) {
                 let app = nav_app.clone();
                 std::thread::spawn(move || {
@@ -258,7 +371,7 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
                     };
                     let page = state.page.lock().unwrap().clone();
                     state.pending.lock().unwrap().insert(real, Pending { url: url.clone(), page, name, mods_folders });
-                    notify(&dl_app, None, "Lade herunter …");
+                    notify(&dl_app, None, t("Lade herunter …", "Downloading …"));
                     true
                 }
                 DownloadEvent::Finished { url, path, success } => {
@@ -281,7 +394,7 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
                             // hat nicht geklappt (z.B. WebKit-Eigenheiten) -> einmal selbst laden.
                             tmp_dir(&app)
                                 .and_then(|dir| store::http().and_then(|c| store::download_url(&c, &p.url, p.page.as_ref(), &dir)))
-                                .map_err(|e| format!("Download von „{}“ fehlgeschlagen: {e}", p.name))
+                                .map_err(|e| format!("{} „{}“: {e}", t("Download fehlgeschlagen:", "Download failed:"), p.name))
                         };
                         finish(&app, res, &p.url, p.page, p.mods_folders);
                     });

@@ -1,10 +1,11 @@
-//! Online-Quellen: eingebauter Browser für beamng.com und Modland, der Downloads abfängt,
-//! plus Herkunfts-Notizen und Update-Prüfung.
+//! Online-Quellen: eingebauter Browser (beamng.com oder eine eigene Adresse), der Downloads
+//! abfängt, plus Herkunfts-Notizen und Update-Prüfung.
 //!
-//! Warum ein Browser statt Scraping? Modland erzeugt Download-Links per JavaScript und
-//! leitet zu Fremd-Hostern (Modsfire & Co.) mit Wartezeiten weiter. Im echten Browserfenster
-//! klickt der Nutzer wie gewohnt, wir fangen nur die fertige Datei ab.
+//! Warum ein Browser statt Scraping? Viele Seiten erzeugen Download-Links per JavaScript und
+//! leiten zu Datei-Hostern mit Wartezeiten weiter. Im echten Browserfenster klickt der Nutzer
+//! wie gewohnt, wir fangen nur die fertige Datei ab.
 
+use crate::i18n::t;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::fs;
@@ -19,7 +20,8 @@ pub const USER_AGENT: &str =
 #[serde(rename_all = "lowercase")]
 pub enum Origin {
     Beamng,
-    Modland,
+    /// Alles außer beamng.com (alte Einträge hießen teils noch anders)
+    #[serde(other)]
     Other,
 }
 
@@ -56,8 +58,6 @@ pub fn origin_of(url: &Url) -> Origin {
     let host = url.host_str().unwrap_or("").to_lowercase();
     if host == "beamng.com" || host.ends_with(".beamng.com") {
         Origin::Beamng
-    } else if host == "modland.net" || host.ends_with(".modland.net") {
-        Origin::Modland
     } else {
         Origin::Other
     }
@@ -94,7 +94,7 @@ fn is_zip(path: &Path) -> bool {
     fs::File::open(path).and_then(|mut f| f.read_exact(&mut buf)).is_ok() && buf == *b"PK\x03\x04"
 }
 
-/// Manche Modland-Uploads sind eine Zip, in der nur die eigentliche Mod-Zip steckt.
+/// Manche Uploads sind eine Zip, in der nur die eigentliche Mod-Zip steckt.
 /// Gibt die Namen der inneren Zips zurück, falls die Datei genau so ein Paket ist.
 fn inner_zips(path: &Path) -> Option<Vec<String>> {
     let mut zip = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
@@ -123,11 +123,11 @@ fn safe_file_name(name: &str) -> String {
 /// Ersetzt eine vorhandene Datei: alte Version wandert in den Papierkorb.
 fn place(src: &Path, dest: &Path) -> Result<(), String> {
     if dest.exists() {
-        trash::delete(dest).map_err(|e| format!("Alte Version konnte nicht in den Papierkorb: {e}"))?;
+        trash::delete(dest).map_err(|e| format!("{}: {e}", t("Alte Version konnte nicht in den Papierkorb", "Old version could not be moved to trash")))?;
     }
     if fs::rename(src, dest).is_err() {
         // anderes Dateisystem: kopieren
-        fs::copy(src, dest).map_err(|e| format!("Kopieren fehlgeschlagen: {e}"))?;
+        fs::copy(src, dest).map_err(|e| format!("{}: {e}", t("Kopieren fehlgeschlagen", "Copy failed")))?;
         let _ = fs::remove_file(src);
     }
     Ok(())
@@ -137,10 +137,12 @@ fn place(src: &Path, dest: &Path) -> Result<(), String> {
 /// Gibt die Dateinamen zurück, die jetzt im Mod-Ordner liegen.
 pub fn install_file(downloaded: &Path, mods_folder: &Path, suggested_name: &str) -> Result<Vec<String>, String> {
     if !is_zip(downloaded) {
-        return Err(format!(
-            "„{suggested_name}“ ist keine Zip-Datei. BeamNG lädt nur .zip-Mods, die Datei liegt unter {}",
-            downloaded.display()
-        ));
+        let msg = if crate::i18n::is_en() {
+            format!("“{suggested_name}” is not a zip file. BeamNG only loads .zip mods, the file is at {}", downloaded.display())
+        } else {
+            format!("„{suggested_name}“ ist keine Zip-Datei. BeamNG lädt nur .zip-Mods, die Datei liegt unter {}", downloaded.display())
+        };
+        return Err(msg);
     }
     fs::create_dir_all(mods_folder).map_err(|e| e.to_string())?;
     if let Some(inner) = inner_zips(downloaded) {
@@ -187,17 +189,17 @@ fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
 /// Repo-Abos landen dort direkt in `mods/`, weil das Spiel `mods/repo/` selbst verwaltet.
 /// Gibt den neuen Dateinamen zurück.
 pub fn copy_mod(src: &Path, to_mods_folder: &Path) -> Result<String, String> {
-    let name = src.file_name().ok_or("Ungültiger Pfad")?.to_string_lossy().into_owned();
+    let name = src.file_name().ok_or(t("Ungültiger Pfad", "Invalid path"))?.to_string_lossy().into_owned();
     let dest = if src.is_dir() { to_mods_folder.join("unpacked").join(&name) } else { to_mods_folder.join(&name) };
     if dest.exists() {
-        trash::delete(&dest).map_err(|e| format!("Vorhandene Version konnte nicht in den Papierkorb: {e}"))?;
+        trash::delete(&dest).map_err(|e| format!("{}: {e}", t("Vorhandene Version konnte nicht in den Papierkorb", "Existing version could not be moved to trash")))?;
     }
     if src.is_dir() {
-        copy_dir(src, &dest).map_err(|e| format!("Kopieren fehlgeschlagen: {e}"))?;
+        copy_dir(src, &dest).map_err(|e| format!("{}: {e}", t("Kopieren fehlgeschlagen", "Copy failed")))?;
     } else {
         fs::create_dir_all(to_mods_folder).map_err(|e| e.to_string())?;
         let tmp = to_mods_folder.join(format!(".{name}.part"));
-        fs::copy(src, &tmp).map_err(|e| format!("Kopieren fehlgeschlagen: {e}"))?;
+        fs::copy(src, &tmp).map_err(|e| format!("{}: {e}", t("Kopieren fehlgeschlagen", "Copy failed")))?;
         fs::rename(&tmp, &dest).map_err(|e| e.to_string())?;
     }
     Ok(name)
@@ -226,7 +228,7 @@ pub fn fetch_latest_version(client: &reqwest::blocking::Client, resource_id: u64
         .send()
         .and_then(|r| r.error_for_status())
         .and_then(|r| r.text())
-        .map_err(|e| format!("beamng.com nicht erreichbar: {e}"))?;
+        .map_err(|e| format!("{}: {e}", t("beamng.com nicht erreichbar", "beamng.com not reachable")))?;
     Ok(latest_version_in_html(&html))
 }
 
@@ -238,7 +240,7 @@ pub fn download_beamng(
     tmp_dir: &Path,
 ) -> Result<(PathBuf, String), String> {
     let url = format!("https://www.beamng.com/resources/{resource_id}/download?version={version_id}");
-    let mut resp = client.get(&url).send().and_then(|r| r.error_for_status()).map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
+    let mut resp = client.get(&url).send().and_then(|r| r.error_for_status()).map_err(|e| format!("{}: {e}", t("Download fehlgeschlagen", "Download failed")))?;
     // Nach der Weiterleitung steht der echte Dateiname im Pfad (…/mods/<ID>/<ver>/<name>.zip)
     let name = resp
         .url()
@@ -249,13 +251,13 @@ pub fn download_beamng(
     fs::create_dir_all(tmp_dir).map_err(|e| e.to_string())?;
     let tmp = tmp_dir.join(format!("{resource_id}-{version_id}.download"));
     let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    resp.copy_to(&mut f).map_err(|e| format!("Download abgebrochen: {e}"))?;
+    resp.copy_to(&mut f).map_err(|e| format!("{}: {e}", t("Download abgebrochen", "Download aborted")))?;
     Ok((tmp, urlencoding_decode(&name)))
 }
 
 /// Soll diese Navigation als Mod-Download abgefangen und von der App selbst geladen werden?
 /// - Download-Links von beamng.com
-/// - direkte Datei-Links (.zip/.rar/.7z), die der Nutzer auf einer Seite (Modland, Hoster) angeklickt hat.
+/// - direkte Datei-Links (.zip/.rar/.7z), die der Nutzer auf einer Seite (z.B. Datei-Hoster) angeklickt hat.
 ///   Die Seite selbst hat er da schon ganz normal im Browser gesehen, wir speichern nur die Datei,
 ///   weil der eingebaute Linux-Browser das selbst nicht zuverlässig kann.
 pub fn is_download_url(url: &Url) -> bool {
@@ -290,7 +292,7 @@ pub fn download_url(client: &reqwest::blocking::Client, url: &Url, referer: Opti
     if let Some(r) = referer {
         req = req.header(reqwest::header::REFERER, r.as_str());
     }
-    let mut resp = req.send().and_then(|r| r.error_for_status()).map_err(|e| format!("Download fehlgeschlagen: {e}"))?;
+    let mut resp = req.send().and_then(|r| r.error_for_status()).map_err(|e| format!("{}: {e}", t("Download fehlgeschlagen", "Download failed")))?;
     let name = resp
         .headers()
         .get(reqwest::header::CONTENT_DISPOSITION)
@@ -301,7 +303,7 @@ pub fn download_url(client: &reqwest::blocking::Client, url: &Url, referer: Opti
     fs::create_dir_all(tmp_dir).map_err(|e| e.to_string())?;
     let tmp = tmp_dir.join(format!("{}-{}.download", now(), std::process::id()));
     let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
-    resp.copy_to(&mut f).map_err(|e| format!("Download abgebrochen: {e}"))?;
+    resp.copy_to(&mut f).map_err(|e| format!("{}: {e}", t("Download abgebrochen", "Download aborted")))?;
     Ok((tmp, name))
 }
 
@@ -357,8 +359,8 @@ mod tests {
         let u = Url::parse("https://beamng.com/resources/22055/").unwrap();
         assert_eq!(beamng_resource_id(&u), Some(22055));
         assert_eq!(beamng_version_param(&u), None);
-        let u = Url::parse("https://www.modland.net/beamng.drive-mods/cars/x.html").unwrap();
-        assert_eq!(origin_of(&u), Origin::Modland);
+        let u = Url::parse("https://mods.example.net/cars/x.html").unwrap();
+        assert_eq!(origin_of(&u), Origin::Other);
         assert_eq!(beamng_resource_id(&u), None);
         assert_eq!(origin_of(&Url::parse("https://evil-beamng.com/").unwrap()), Origin::Other);
         let r2 = Url::parse("https://abc.r2.cloudflarestorage.com/mods/MFVPTJ79K/64469/6x6_dseries.zip?X-Amz=1").unwrap();
@@ -378,7 +380,7 @@ mod tests {
         ];
         let no = [
             "https://www.beamng.com/resources/6x6-d-series.22055/",
-            "https://www.modland.net/beamng.drive-mods/cars/x.html",
+            "https://mods.example.net/cars/x.html",
             "https://www.beamng.com/download/",
             "file:///tmp/x.zip",
         ];
@@ -388,6 +390,12 @@ mod tests {
         for u in no {
             assert!(!is_download_url(&Url::parse(u).unwrap()), "{u}");
         }
+    }
+
+    #[test]
+    fn old_origin_values_still_load() {
+        let m: ModMeta = serde_json::from_str(r#"{"origin":"irgendwas-altes","pageUrl":null,"resourceId":null,"versionId":null,"installedAt":1}"#).unwrap();
+        assert_eq!(m.origin, Origin::Other);
     }
 
     #[test]

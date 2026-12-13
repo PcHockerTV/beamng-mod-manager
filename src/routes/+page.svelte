@@ -6,8 +6,10 @@
     getMeta, openStore, checkUpdates, updateMod, installFromFile, onStoreEvents,
     setStoreTargets, copyMod, exportBackup, importBackup, onProgress, type Progress,
     openFolder, revealMod, getAliases, setAlias, getThumbs, beamngIcon,
+    getBookmarks, addBookmark, removeBookmark, onBookmarksChanged, setLanguage, type Bookmark,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
+  import { t, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
 
   const CUSTOM_KEY = "customFolders";
 
@@ -39,6 +41,45 @@
   let thumbs = $state<Record<string, string>>({});
   let view = $state<"list" | "tiles">((typeof localStorage !== "undefined" && (localStorage.getItem("view") as "list" | "tiles")) || "list");
   let menuMod = $state<ModInfo | null>(null);
+  let showWeb = $state(false);
+  let webUrl = $state("");
+  let bookmarks = $state<Bookmark[]>([]);
+
+  $effect(() => {
+    const l = lang();
+    document.documentElement.lang = l;
+    setLanguage(l).catch(() => {});
+  });
+
+  async function loadBookmarks() {
+    bookmarks = await getBookmarks().catch(() => []);
+  }
+  function openWeb() {
+    if (!selected) return showToast(t("pickInstallFirst"));
+    webUrl = "";
+    showWeb = true;
+    loadBookmarks();
+  }
+  async function goWeb(url: string) {
+    if (!url.trim()) return;
+    showWeb = false;
+    await store(url.trim());
+  }
+  async function saveWebBookmark() {
+    if (!webUrl.trim()) return;
+    try {
+      bookmarks = await addBookmark(webUrl.trim());
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
+  async function dropBookmark(b: Bookmark) {
+    try {
+      bookmarks = await removeBookmark(b.url);
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
   let menuPos = $state<{ right: number; top?: number; bottom?: number }>({ right: 0 });
 
   function openMenu(e: MouseEvent, m: ModInfo) {
@@ -107,14 +148,15 @@
     setStoreTargets(effectiveTargets).catch(() => {});
   });
 
-  const kindLabel = { native: "Linux nativ", proton: "Steam / Proton", windows: "Windows", custom: "Eigener Ordner" } as const;
-  const sourceLabel = { repo: "Repo (Spiel)", manual: "Manuell", unpacked: "Entpackt" } as const;
-  const originLabel = { beamng: "beamng.com", modland: "Modland", other: "Web" } as const;
+  const kindLabel = (k: GameInstall["kind"]) =>
+    t(({ native: "kindNative", proton: "kindProton", windows: "kindWindows", custom: "kindCustom" } as const)[k]);
+  const sourceLabel = (s: ModInfo["source"]) => t(({ repo: "srcRepo", manual: "srcManual", unpacked: "srcUnpacked" } as const)[s]);
+  const originLabel = (o: ModMeta["origin"]) => (o === "beamng" ? "beamng.com" : t("originOther"));
 
   let filtered = $derived(
     mods
       .filter((m) => (m.name + " " + (aliases[m.fileName] ?? "")).toLowerCase().includes(query.toLowerCase()))
-      .sort((a, b) => displayName(a).localeCompare(displayName(b), "de")),
+      .sort((a, b) => displayName(a).localeCompare(displayName(b), lang())),
   );
   let activeCount = $derived(mods.filter((m) => m.active !== false).length);
   let conflictNames = $derived(new Set(conflicts.flatMap((c) => [c.modA, c.modB])));
@@ -199,8 +241,8 @@
     }
     bulkBusy = false;
     const ok = list.length - failed.length;
-    if (failed.length) showToast(`${ok} gelöscht, ${failed.length} nicht (${failed.slice(0, 3).join(", ")}): ${lastError}`);
-    else showToast(list.length === 1 ? `${displayName(list[0])} liegt jetzt im Papierkorb.` : `${ok} Mods liegen jetzt im Papierkorb.`);
+    if (failed.length) showToast(t("delPartial", { ok, n: failed.length, names: failed.slice(0, 3).join(", "), err: lastError }));
+    else showToast(list.length === 1 ? t("delOne", { name: displayName(list[0]) }) : t("delMany", { n: ok }));
     if (!picked.size) selecting = false;
     await refresh();
   }
@@ -235,7 +277,7 @@
       }
     }
     bulkBusy = false;
-    if (failed) showToast(`${failed} Mods ließen sich nicht ändern: ${lastError}`);
+    if (failed) showToast(t("bulkFail", { n: failed, err: lastError }));
   }
 
   async function addFolder() {
@@ -258,7 +300,7 @@
     try {
       const list = await checkUpdates(selected.modsFolder);
       updates = Object.fromEntries(list.map((u) => [u.fileName, u]));
-      showToast(list.length ? `${list.length} Update(s) verfügbar.` : "Alles aktuell. Zumindest das.");
+      showToast(list.length ? t("updatesFound", { n: list.length }) : t("upToDate"));
     } catch (e) {
       showToast(String(e));
     } finally {
@@ -273,7 +315,7 @@
       await updateMod(selected.modsFolder, m.fileName);
       const { [m.fileName]: _, ...rest } = updates;
       updates = rest;
-      showToast(`${m.name} ist aktualisiert.`);
+      showToast(t("updated", { name: displayName(m) }));
       await refresh();
     } catch (e) {
       showToast(String(e));
@@ -282,10 +324,10 @@
     }
   }
 
-  async function store(site: "beamng" | "modland", url?: string) {
-    if (!selected) return showToast("Erst links eine Installation auswählen.");
+  async function store(url?: string) {
+    if (!selected) return showToast(t("pickInstallFirst"));
     try {
-      await openStore(site, effectiveTargets, url);
+      await openStore(effectiveTargets, url);
     } catch (e) {
       showToast(String(e));
     }
@@ -296,7 +338,7 @@
     try {
       const files = await installFromFile(effectiveTargets);
       if (files) {
-        showToast(`Installiert: ${files.join(", ")}`);
+        showToast(t("installed", { files: files.join(", ") }));
         await refresh();
       }
     } catch (e) {
@@ -315,14 +357,14 @@
     if (!m || !selected) return;
     try {
       await copyMod(selected.modsFolder, m, to.modsFolder);
-      showToast(`${m.name} nach „${label(to)}“ kopiert.`);
+      showToast(t("copied", { name: displayName(m), to: label(to) }));
     } catch (e) {
       showToast(String(e));
     }
   }
 
   function label(gi: GameInstall) {
-    return kindLabel[gi.kind];
+    return kindLabel(gi.kind);
   }
 
   async function runBackup(kind: "export" | "import") {
@@ -332,7 +374,7 @@
     try {
       const n = kind === "export" ? await exportBackup(selected.modsFolder) : await importBackup(selected.modsFolder);
       if (n !== null) {
-        showToast(kind === "export" ? `Backup fertig: ${n} Dateien gesichert.` : `Backup eingespielt: ${n} Dateien.`);
+        showToast(kind === "export" ? t("backupDone", { n }) : t("backupRestored", { n }));
         showBackup = false;
         if (kind === "import") await refresh();
       }
@@ -372,10 +414,12 @@
     })();
     const poll = async () => (running = await gameRunning().catch(() => false));
     poll();
-    const t = setInterval(poll, 4000);
+    const timer = setInterval(poll, 4000);
     let unlisten = () => {};
     let unlistenProgress = () => {};
+    let unlistenMarks = () => {};
     onProgress((p) => (progress = p)).then((u) => (unlistenProgress = u));
+    onBookmarksChanged(() => showWeb && loadBookmarks()).then((u) => (unlistenMarks = u));
     onStoreEvents(
       (ev) => {
         showToast(ev.message);
@@ -383,7 +427,7 @@
       },
       (msg) => showToast(msg),
     ).then((u) => (unlisten = u));
-    return () => (clearInterval(t), unlisten(), unlistenProgress());
+    return () => (clearInterval(timer), unlisten(), unlistenProgress(), unlistenMarks());
   });
 </script>
 
@@ -398,32 +442,32 @@
 <div class="shell">
   <aside class="glass sidebar">
     <h1>BeamNG<span>Mod Manager</span></h1>
-    <p class="section">Installationen</p>
+    <p class="section">{t("installs")}</p>
     {#if loading}
-      <p class="muted">Suche nach BeamNG …</p>
+      <p class="muted">{t("searching")}</p>
     {:else if installs.length === 0}
-      <p class="muted">Keine Installation gefunden. Wähl den Ordner unten von Hand aus.</p>
+      <p class="muted">{t("noInstall")}</p>
     {/if}
     {#each installs as gi}
       <div class="install-wrap">
         <button class="install" class:active={gi === selected} onclick={() => select(gi)} title={gi.modsFolder}>
-          <span class="kind">{kindLabel[gi.kind]}</span>
+          <span class="kind">{kindLabel(gi.kind)}</span>
           <span class="path">{gi.modsFolder}</span>
-          {#if !gi.modsFolderExists}<span class="warn">noch kein mods-Ordner</span>{/if}
+          {#if !gi.modsFolderExists}<span class="warn">{t("noModsFolder")}</span>{/if}
         </button>
         {#if gi.kind === "custom"}
-          <button class="x" title="Entfernen" onclick={() => removeCustom(gi)}>×</button>
+          <button class="x" title={t("remove")} onclick={() => removeCustom(gi)}>×</button>
         {/if}
       </div>
     {/each}
     {#if inTauri}
-      <button class="ghost" onclick={addFolder}>+ Ordner wählen</button>
+      <button class="ghost" onclick={addFolder}>{t("addFolder")}</button>
     {/if}
 
-    <p class="section spaced">Mods finden</p>
+    <p class="section spaced">{t("findMods")}</p>
     {#if installs.length > 1}
       <div class="targets">
-        <span class="muted small">Installieren nach:</span>
+        <span class="muted small">{t("installTo")}</span>
         {#each installs as gi}
           <label class="check" title={gi.modsFolder}>
             <input type="checkbox" checked={effectiveTargets.includes(gi.modsFolder)} onchange={() => toggleTarget(gi.modsFolder)} />
@@ -432,52 +476,60 @@
         {/each}
       </div>
     {/if}
-    <button class="store-btn" onclick={() => store("beamng")}>
-      <span class="kind">BeamNG-Repo</span><span class="path">offizielle Seite, Download = Installation</span>
+    <button class="store-btn" onclick={() => store()}>
+      <span class="kind">{t("beamngRepo")}</span><span class="path">{t("beamngRepoSub")}</span>
     </button>
-    <button class="store-btn" onclick={() => store("modland")}>
-      <span class="kind">Modland</span><span class="path">Download = Installation</span>
+    <button class="store-btn" onclick={openWeb}>
+      <span class="kind">{t("otherSite")}</span><span class="path">{t("otherSiteSub")}</span>
     </button>
     {#if inTauri}
-      <button class="ghost" onclick={installZip}>Zip-Datei installieren …</button>
+      <button class="ghost" onclick={installZip}>{t("installZip")}</button>
     {/if}
-    <p class="disclaimer">Inoffizielles Fan-Projekt, nicht mit der BeamNG GmbH oder Modland verbunden.</p>
+    <label class="lang">
+      <span class="muted small">{t("language")}</span>
+      <select value={getPref()} onchange={(e) => setPref((e.currentTarget as HTMLSelectElement).value as LangPref)}>
+        <option value="auto">{t("langAuto")}</option>
+        <option value="de">Deutsch</option>
+        <option value="en">English</option>
+      </select>
+    </label>
+    <p class="disclaimer">{t("disclaimer")}</p>
   </aside>
 
   <main class="glass content">
     <header>
       <div class="title">
         <h2>Mods</h2>
-        <p class="muted">{mods.length} installiert · {activeCount} aktiv</p>
+        <p class="muted">{t("countLine", { n: mods.length, a: activeCount })}</p>
         {#if selected}<p class="fullpath" title={selected.modsFolder}><bdi>{selected.modsFolder}</bdi></p>{/if}
       </div>
       <div class="actions">
-        <input class="search" placeholder="Suchen …" bind:value={query} />
-        <div class="seg" role="group" aria-label="Ansicht">
-          <button class:on={view === "list"} title="Liste" onclick={() => setView("list")}>☰</button>
-          <button class:on={view === "tiles"} title="Kacheln" onclick={() => setView("tiles")}>▦</button>
+        <input class="search" placeholder={t("search")} bind:value={query} />
+        <div class="seg" role="group" aria-label={t("view")}>
+          <button class:on={view === "list"} title={t("list")} onclick={() => setView("list")}>☰</button>
+          <button class:on={view === "tiles"} title={t("tiles")} onclick={() => setView("tiles")}>▦</button>
         </div>
         {#if inTauri && selected}
-          <button class="ghost icon" title="Mod-Ordner öffnen" onclick={() => selected && openFolder(selected.modsFolder).catch((e) => showToast(String(e)))}>📂</button>
+          <button class="ghost icon" title={t("openModsFolder")} onclick={() => selected && openFolder(selected.modsFolder).catch((e) => showToast(String(e)))}>📂</button>
         {/if}
-        <button class="ghost" class:active-btn={selecting} title="Mehrere Mods auswählen" onclick={() => (selecting ? stopSelecting() : (selecting = true))}>
-          {selecting ? "Auswahl beenden" : "Auswählen"}
+        <button class="ghost" class:active-btn={selecting} title={t("selectMany")} onclick={() => (selecting ? stopSelecting() : (selecting = true))}>
+          {selecting ? t("stopSelect") : t("select")}
         </button>
-        <button class="ghost" title="Alle Mods sichern oder ein Backup einspielen" onclick={() => (showBackup = true)}>Backup</button>
-        <button class="ghost" title="Mods von beamng.com auf neue Versionen prüfen" disabled={checkingUpdates} onclick={runUpdateCheck}>
-          {checkingUpdates ? "Prüfe …" : "Updates prüfen"}
+        <button class="ghost" title={t("backupTitle")} onclick={() => (showBackup = true)}>{t("backup")}</button>
+        <button class="ghost" title={t("checkUpdatesTitle")} disabled={checkingUpdates} onclick={runUpdateCheck}>
+          {checkingUpdates ? t("checking") : t("checkUpdates")}
         </button>
-        <button class="ghost icon" title="Neu laden" onclick={refresh}>↻</button>
+        <button class="ghost icon" title={t("reload")} onclick={refresh}>↻</button>
       </div>
     </header>
 
-    {#if !inTauri}<p class="banner demo">Demo-Daten: Die Seite läuft im Browser statt in der App.</p>{/if}
-    {#if running}<p class="banner run">BeamNG läuft gerade. Änderungen sind gesperrt, bis du das Spiel schließt.</p>{/if}
+    {#if !inTauri}<p class="banner demo">{t("demo")}</p>{/if}
+    {#if running}<p class="banner run">{t("running")}</p>{/if}
 
     <nav class="tabs">
-      <button class:on={tab === "mods"} onclick={() => (tab = "mods")}>Alle Mods</button>
+      <button class:on={tab === "mods"} onclick={() => (tab = "mods")}>{t("allMods")}</button>
       <button class:on={tab === "conflicts"} onclick={() => (tab = "conflicts")}>
-        Konflikte
+        {t("conflicts")}
         {#if checkingConflicts}<span class="count">…</span>{:else if conflicts.length}<span class="count bad">{conflicts.length}</span>{/if}
       </button>
     </nav>
@@ -487,8 +539,8 @@
         class="switch"
         class:on={m.active !== false}
         disabled={running || busy === m.path}
-        title={m.active === false ? "Aktivieren" : "Deaktivieren"}
-        aria-label={m.active === false ? "Aktivieren" : "Deaktivieren"}
+        title={m.active === false ? t("activate") : t("deactivate")}
+        aria-label={m.active === false ? t("activate") : t("deactivate")}
         onclick={() => toggle(m)}
       ><span></span></button>
     {/snippet}
@@ -508,14 +560,14 @@
             }}
           />
         {:else}
-          <span class="name" ondblclick={() => startRename(m)} role="textbox" tabindex="-1" title="Doppelklick zum Umbenennen">
+          <span class="name" ondblclick={() => startRename(m)} role="textbox" tabindex="-1" title={t("renameHint")}>
             <span class="ellipsis">{displayName(m)}</span>
             {#if conflictNames.has(m.name)}
-              <button class="conflict-tag" onclick={() => (tab = "conflicts")} title="Konflikt mit anderem Mod">Konflikt</button>
+              <button class="conflict-tag" onclick={() => (tab = "conflicts")} title={t("conflictWith")}>{t("conflictTag")}</button>
             {/if}
             {#if updates[m.fileName]}
-              <button class="update-tag" disabled={updating !== null || running} onclick={() => doUpdate(m)} title="Neue Version installieren">
-                {updating === m.fileName ? "Lädt …" : "Update"}
+              <button class="update-tag" disabled={updating !== null || running} onclick={() => doUpdate(m)} title={t("installNew")}>
+                {updating === m.fileName ? t("loading") : t("update")}
               </button>
             {/if}
           </span>
@@ -527,19 +579,19 @@
     {#snippet sourceBadge(m: ModInfo)}
       {#if meta[m.fileName]}
         {@const mm = meta[m.fileName]}
-        <button class="badge origin {mm.origin}" title={mm.pageUrl ? "Seite öffnen" : ""} disabled={!mm.pageUrl}
-          onclick={() => mm.pageUrl && store(mm.origin === "modland" ? "modland" : "beamng", mm.pageUrl)}>{originLabel[mm.origin]} ↗</button>
+        <button class="badge origin {mm.origin}" title={mm.pageUrl ? t("openPage") : ""} disabled={!mm.pageUrl}
+          onclick={() => mm.pageUrl && store(mm.pageUrl)}>{originLabel(mm.origin)} ↗</button>
       {:else}
-        <span class="badge {m.source}">{sourceLabel[m.source]}</span>
+        <span class="badge {m.source}">{sourceLabel(m.source)}</span>
       {/if}
     {/snippet}
 
     {#snippet menu(m: ModInfo)}
-      <button class="ghost icon del menu-btn" class:open={menuMod?.path === m.path} title="Mehr" aria-haspopup="menu" onclick={(e) => openMenu(e, m)}>⋯</button>
+      <button class="ghost icon del menu-btn" class:open={menuMod?.path === m.path} title={t("more")} aria-haspopup="menu" onclick={(e) => openMenu(e, m)}>⋯</button>
     {/snippet}
 
     {#snippet pick(m: ModInfo)}
-      <input class="pick" type="checkbox" checked={picked.has(m.path)} onchange={() => togglePick(m)} onclick={(e) => e.stopPropagation()} aria-label="Auswählen" />
+      <input class="pick" type="checkbox" checked={picked.has(m.path)} onchange={() => togglePick(m)} onclick={(e) => e.stopPropagation()} aria-label={t("select")} />
     {/snippet}
 
     {#if tab === "mods"}
@@ -555,7 +607,7 @@
               {@render menu(m)}
             </li>
           {:else}
-            {#if !loading}<li class="empty muted">Keine Mods gefunden.</li>{/if}
+            {#if !loading}<li class="empty muted">{t("noMods")}</li>{/if}
           {/each}
         </ul>
       {:else}
@@ -584,7 +636,7 @@
                 </div>
               </div>
             {:else}
-              {#if !loading}<p class="empty muted">Keine Mods gefunden.</p>{/if}
+              {#if !loading}<p class="empty muted">{t("noMods")}</p>{/if}
             {/each}
           </div>
         </div>
@@ -592,20 +644,20 @@
     {:else}
       <div class="list">
         {#if checkingConflicts}
-          <p class="empty muted">Durchsuche die Mods …</p>
+          <p class="empty muted">{t("scanning")}</p>
         {:else if conflicts.length === 0}
-          <p class="empty muted">Keine Konflikte. Erstaunlich aufgeräumt.</p>
+          <p class="empty muted">{t("noConflicts")}</p>
         {:else}
-          <p class="muted hint">Diese Mods enthalten dieselben Dateien. Im Spiel gewinnt nur einer davon, was meistens nicht gewollt ist.</p>
+          <p class="muted hint">{t("conflictHint")}</p>
           {#each conflicts as c}
             <details class="row conflict">
               <summary>
                 <span class="name">{c.modA} <span class="vs">↔</span> {c.modB}</span>
-                <span class="count bad">{c.fileCount} {c.fileCount === 1 ? "Datei" : "Dateien"}</span>
+                <span class="count bad">{c.fileCount === 1 ? t("oneFile") : t("nFiles", { n: c.fileCount })}</span>
               </summary>
               <ul class="files">
                 {#each c.files as f}<li>{f}</li>{/each}
-                {#if c.fileCount > c.files.length}<li class="muted">… und {c.fileCount - c.files.length} weitere</li>{/if}
+                {#if c.fileCount > c.files.length}<li class="muted">{t("andMore", { n: c.fileCount - c.files.length })}</li>{/if}
               </ul>
             </details>
           {/each}
@@ -614,12 +666,12 @@
     {/if}
     {#if selecting && tab === "mods"}
       <div class="glass bulk">
-        <label class="check"><input type="checkbox" checked={filtered.length > 0 && filtered.every((m) => picked.has(m.path))} onchange={pickAll} /> Alle</label>
-        <span class="muted">{picked.size} ausgewählt</span>
+        <label class="check"><input type="checkbox" checked={filtered.length > 0 && filtered.every((m) => picked.has(m.path))} onchange={pickAll} /> {t("all")}</label>
+        <span class="muted">{t("nSelected", { n: picked.size })}</span>
         <span class="spacer"></span>
-        <button class="ghost" disabled={!picked.size || bulkBusy || running} onclick={() => bulkActive(true)}>Aktivieren</button>
-        <button class="ghost" disabled={!picked.size || bulkBusy || running} onclick={() => bulkActive(false)}>Deaktivieren</button>
-        <button class="danger" disabled={!picked.size || bulkBusy || running} onclick={() => (confirmDelete = pickedMods)}>Löschen</button>
+        <button class="ghost" disabled={!picked.size || bulkBusy || running} onclick={() => bulkActive(true)}>{t("activate")}</button>
+        <button class="ghost" disabled={!picked.size || bulkBusy || running} onclick={() => bulkActive(false)}>{t("deactivate")}</button>
+        <button class="danger" disabled={!picked.size || bulkBusy || running} onclick={() => (confirmDelete = pickedMods)}>{t("delete")}</button>
       </div>
     {/if}
   </main>
@@ -628,18 +680,18 @@
 {#if menuMod}
   {@const m = menuMod}
   <div class="glass menu" role="menu" style="right: {menuPos.right}px; {menuPos.top !== undefined ? `top: ${menuPos.top}px` : `bottom: ${menuPos.bottom}px`}">
-    <button role="menuitem" onclick={() => menuAction((mod) => startRename(mod))}>Umbenennen</button>
+    <button role="menuitem" onclick={() => menuAction((mod) => startRename(mod))}>{t("rename")}</button>
     {#if aliases[m.fileName]}
-      <button role="menuitem" onclick={() => menuAction((mod) => { renameValue = ""; renaming = mod.path; commitRename(mod); })}>Originalnamen zurück</button>
+      <button role="menuitem" onclick={() => menuAction((mod) => { renameValue = ""; renaming = mod.path; commitRename(mod); })}>{t("resetName")}</button>
     {/if}
     {#if inTauri}
-      <button role="menuitem" onclick={() => menuAction((mod) => revealMod(mod.path).catch((e) => showToast(String(e))))}>Im Ordner zeigen</button>
+      <button role="menuitem" onclick={() => menuAction((mod) => revealMod(mod.path).catch((e) => showToast(String(e))))}>{t("reveal")}</button>
     {/if}
     {#if installs.length > 1}
-      <button role="menuitem" onclick={() => menuAction((mod) => (copySource = mod))}>In andere Installation kopieren</button>
+      <button role="menuitem" onclick={() => menuAction((mod) => (copySource = mod))}>{t("copyTo")}</button>
     {/if}
-    <button role="menuitem" onclick={() => menuAction((mod) => { selecting = true; picked.add(mod.path); })}>Auswählen</button>
-    <button role="menuitem" class="danger-item" disabled={running} onclick={() => menuAction((mod) => (confirmDelete = [mod]))}>Löschen</button>
+    <button role="menuitem" onclick={() => menuAction((mod) => { selecting = true; picked.add(mod.path); })}>{t("select")}</button>
+    <button role="menuitem" class="danger-item" disabled={running} onclick={() => menuAction((mod) => (confirmDelete = [mod]))}>{t("delete")}</button>
   </div>
 {/if}
 
@@ -647,19 +699,19 @@
   <div class="modal-bg" role="presentation" onclick={() => (confirmDelete = null)}>
     <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (confirmDelete = null)}>
       {#if confirmDelete.length === 1}
-        <h3>{displayName(confirmDelete[0])} löschen?</h3>
-        <p class="muted">Die Datei landet im Papierkorb, du kannst sie also noch retten.</p>
+        <h3>{t("deleteOne", { name: displayName(confirmDelete[0]) })}</h3>
+        <p class="muted">{t("deleteOneHint")}</p>
       {:else}
-        <h3>{confirmDelete.length} Mods löschen?</h3>
+        <h3>{t("deleteMany", { n: confirmDelete.length })}</h3>
         <ul class="del-list">
           {#each confirmDelete.slice(0, 8) as d}<li>{displayName(d)}</li>{/each}
-          {#if confirmDelete.length > 8}<li class="muted">… und {confirmDelete.length - 8} weitere</li>{/if}
+          {#if confirmDelete.length > 8}<li class="muted">{t("andMore", { n: confirmDelete.length - 8 })}</li>{/if}
         </ul>
-        <p class="muted">Alles landet im Papierkorb, du kannst es also noch retten.</p>
+        <p class="muted">{t("deleteManyHint")}</p>
       {/if}
       <div class="modal-actions">
-        <button class="ghost" onclick={() => (confirmDelete = null)}>Abbrechen</button>
-        <button class="danger" onclick={doDelete}>Löschen</button>
+        <button class="ghost" onclick={() => (confirmDelete = null)}>{t("cancel")}</button>
+        <button class="danger" onclick={doDelete}>{t("delete")}</button>
       </div>
     </div>
   </div>
@@ -668,8 +720,8 @@
 {#if copySource}
   <div class="modal-bg" role="presentation" onclick={() => (copySource = null)}>
     <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (copySource = null)}>
-      <h3>{copySource.name} kopieren nach …</h3>
-      <p class="muted">Eine vorhandene Version dort landet im Papierkorb.</p>
+      <h3>{t("copyTitle", { name: displayName(copySource) })}</h3>
+      <p class="muted">{t("copyHint")}</p>
       <div class="choice">
         {#each installs.filter((i) => i !== selected) as gi}
           <button class="store-btn" onclick={() => doCopy(gi)}>
@@ -677,7 +729,7 @@
           </button>
         {/each}
       </div>
-      <div class="modal-actions"><button class="ghost" onclick={() => (copySource = null)}>Abbrechen</button></div>
+      <div class="modal-actions"><button class="ghost" onclick={() => (copySource = null)}>{t("cancel")}</button></div>
     </div>
   </div>
 {/if}
@@ -685,16 +737,49 @@
 {#if showBackup}
   <div class="modal-bg" role="presentation" onclick={() => !backupBusy && (showBackup = false)}>
     <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !backupBusy && (showBackup = false)}>
-      <h3>Backup</h3>
-      <p class="muted">Sichert alle Mods aus „{selected ? label(selected) : ""}“ samt Aktiv-Status in eine einzige Datei. Beim Einspielen werden gleichnamige Mods ersetzt (alte Version in den Papierkorb), alles andere bleibt.</p>
+      <h3>{t("backup")}</h3>
+      <p class="muted">{t("backupHint", { name: selected ? label(selected) : "" })}</p>
       {#if progress}
         <div class="bar"><div style="width: {progress.total ? (100 * progress.done) / progress.total : 0}%"></div></div>
-        <p class="muted small">{progress.label} … {size(progress.done)} von {size(progress.total)}</p>
+        <p class="muted small">{t("progressOf", { label: progress.label, done: size(progress.done), total: size(progress.total) })}</p>
       {/if}
       <div class="modal-actions">
-        <button class="ghost" disabled={backupBusy} onclick={() => (showBackup = false)}>Schließen</button>
-        <button class="ghost" disabled={backupBusy || running} title={running ? "Erst BeamNG schließen" : ""} onclick={() => runBackup("import")}>Importieren …</button>
-        <button class="primary" disabled={backupBusy} onclick={() => runBackup("export")}>Exportieren …</button>
+        <button class="ghost" disabled={backupBusy} onclick={() => (showBackup = false)}>{t("close")}</button>
+        <button class="ghost" disabled={backupBusy || running} title={running ? t("closeGameFirst") : ""} onclick={() => runBackup("import")}>{t("import")}</button>
+        <button class="primary" disabled={backupBusy} onclick={() => runBackup("export")}>{t("export")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if showWeb}
+  <div class="modal-bg" role="presentation" onclick={() => (showWeb = false)}>
+    <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (showWeb = false)}>
+      <h3>{t("webTitle")}</h3>
+      <p class="muted">{t("webHint")}</p>
+      <form class="url-row" onsubmit={(e) => (e.preventDefault(), goWeb(webUrl))}>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input class="search url" placeholder={t("webPlaceholder")} bind:value={webUrl} autofocus spellcheck="false" />
+        <button type="button" class="ghost" disabled={!webUrl.trim()} onclick={saveWebBookmark}>{t("addBookmark")}</button>
+      </form>
+      <p class="section spaced">{t("bookmarks")}</p>
+      {#if bookmarks.length}
+        <div class="choice marks">
+          {#each bookmarks as b (b.url)}
+            <div class="install-wrap">
+              <button class="store-btn" onclick={() => goWeb(b.url)} title={b.url}>
+                <span class="kind">{b.title}</span><span class="path">{b.url}</span>
+              </button>
+              <button class="x" title={t("remove")} onclick={() => dropBookmark(b)}>×</button>
+            </div>
+          {/each}
+        </div>
+      {:else}
+        <p class="muted small">{t("noBookmarks")}</p>
+      {/if}
+      <div class="modal-actions">
+        <button class="ghost" onclick={() => (showWeb = false)}>{t("cancel")}</button>
+        <button class="primary" disabled={!webUrl.trim()} onclick={() => goWeb(webUrl)}>{t("open")}</button>
       </div>
     </div>
   </div>
@@ -789,7 +874,6 @@
   .badge.origin { border: none; cursor: pointer; color: inherit; font: inherit; font-size: 0.72rem; }
   .badge.origin:disabled { cursor: default; opacity: 1; }
   .badge.beamng { background: rgba(255, 150, 80, 0.28); }
-  .badge.modland { background: rgba(170, 130, 255, 0.3); }
   .section.spaced { margin-top: 22px; }
   .store-btn { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.12); transition: background 0.2s; }
   .store-btn:hover { background: rgba(255, 255, 255, 0.14); }
@@ -849,7 +933,15 @@
   .tile-body .name { flex-wrap: wrap; }
   .tile-foot { display: flex; align-items: center; gap: 10px; }
   .tile-foot .size { margin-left: auto; }
-  .disclaimer { margin: auto 6px 0; padding-top: 16px; font-size: 0.7rem; line-height: 1.4; color: rgba(244, 246, 251, 0.45); }
+  .lang { margin: auto 6px 0; padding-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .lang select { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 5px 10px; color: inherit; font: inherit; font-size: 0.8rem; outline: none; cursor: pointer; }
+  .lang option { background: #1c2140; color: #f4f6fb; }
+  .url-row { display: flex; gap: 8px; margin-top: 14px; }
+  .url-row .url { flex: 1; width: auto; min-width: 0; }
+  .marks { max-height: 260px; overflow: auto; margin-top: 8px; }
+  .marks .store-btn { width: 100%; padding-right: 34px; }
+  .marks .path, .marks .kind { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .disclaimer { margin: 6px 6px 0; padding-top: 4px; font-size: 0.7rem; line-height: 1.4; color: rgba(244, 246, 251, 0.45); }
   .targets { display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 6px; }
   .small { font-size: 0.75rem; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }

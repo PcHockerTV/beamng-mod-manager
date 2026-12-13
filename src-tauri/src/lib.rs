@@ -1,7 +1,9 @@
 mod backup;
+mod bookmarks;
 mod browser;
 mod conflicts;
 mod detect;
+mod i18n;
 mod manage;
 mod mods;
 mod store;
@@ -108,7 +110,7 @@ fn set_alias(app: tauri::AppHandle, mods_folder: String, file_name: String, alia
 #[tauri::command]
 async fn open_folder(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("Ordner ließ sich nicht öffnen: {e}"))
+        tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("{}: {e}", i18n::t("Ordner ließ sich nicht öffnen", "Could not open folder")))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -125,7 +127,7 @@ async fn reveal_mod(path: String) -> Result<(), String> {
         // Erst mit Markierung (FileManager1/Explorer); klappt das nicht, einfach den Ordner öffnen.
         tauri_plugin_opener::reveal_item_in_dir(&p)
             .or_else(|_| tauri_plugin_opener::open_path(p.parent().unwrap_or(&p), None::<&str>))
-            .map_err(|e| format!("Ließ sich nicht anzeigen: {e}"))
+            .map_err(|e| format!("{}: {e}", i18n::t("Ließ sich nicht anzeigen", "Could not show it")))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -156,7 +158,7 @@ fn detect_installs() -> Vec<detect::GameInstall> {
 fn inspect_folder(path: String) -> Result<detect::GameInstall, String> {
     let p = PathBuf::from(path);
     if !p.is_dir() {
-        return Err("Ordner existiert nicht.".into());
+        return Err(i18n::t("Ordner existiert nicht.", "Folder does not exist.").into());
     }
     let user_folder = if p.file_name().is_some_and(|n| n.eq_ignore_ascii_case("mods")) {
         p.parent().map(PathBuf::from).unwrap_or(p)
@@ -221,10 +223,10 @@ fn install_from_file(mods_folders: Vec<String>, path: String) -> Result<Vec<Stri
     let src = PathBuf::from(&path);
     let name = src.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let folders: Vec<PathBuf> = mods_folders.into_iter().map(PathBuf::from).collect();
-    let first = folders.first().ok_or("Kein Ziel gewählt.")?;
+    let first = folders.first().ok_or(i18n::t("Kein Ziel gewählt.", "No target selected."))?;
     // Kopie, damit die Originaldatei des Nutzers liegen bleibt
     let tmp = std::env::temp_dir().join(format!("bmm-{}-{name}", store::now()));
-    std::fs::copy(&src, &tmp).map_err(|e| format!("Datei nicht lesbar: {e}"))?;
+    std::fs::copy(&src, &tmp).map_err(|e| format!("{}: {e}", i18n::t("Datei nicht lesbar", "File not readable")))?;
     let res = store::install_file(&tmp, first, &name);
     let _ = std::fs::remove_file(&tmp);
     let files = res?;
@@ -241,7 +243,7 @@ fn install_from_file(mods_folders: Vec<String>, path: String) -> Result<Vec<Stri
 fn copy_mod(app: tauri::AppHandle, from_folder: String, path: String, to_folder: String) -> Result<String, String> {
     let src = PathBuf::from(&path);
     if !src.starts_with(&from_folder) {
-        return Err("Pfad liegt nicht im Mod-Ordner.".into());
+        return Err(i18n::t("Pfad liegt nicht im Mod-Ordner.", "Path is not inside the mods folder.").into());
     }
     let name = store::copy_mod(&src, &PathBuf::from(&to_folder))?;
     let file = src.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
@@ -283,7 +285,7 @@ fn progress_emitter(app: &tauri::AppHandle, label: &'static str) -> impl Fn(u64,
 async fn export_backup(app: tauri::AppHandle, mods_folder: String, dest: String) -> Result<usize, String> {
     let meta = store::load_meta(&meta_file(&app)?).remove(&mods_folder).unwrap_or_default();
     let aliases = load_aliases(&app).remove(&mods_folder).unwrap_or_default();
-    let progress = progress_emitter(&app, "Backup wird erstellt");
+    let progress = progress_emitter(&app, i18n::t("Backup wird erstellt", "Creating backup"));
     tauri::async_runtime::spawn_blocking(move || backup::export(&PathBuf::from(mods_folder), &PathBuf::from(dest), &meta, &aliases, progress))
         .await
         .map_err(|e| e.to_string())?
@@ -292,7 +294,7 @@ async fn export_backup(app: tauri::AppHandle, mods_folder: String, dest: String)
 #[tauri::command]
 async fn import_backup(app: tauri::AppHandle, mods_folder: String, src: String) -> Result<usize, String> {
     manage::ensure_not_running()?;
-    let progress = progress_emitter(&app, "Backup wird eingespielt");
+    let progress = progress_emitter(&app, i18n::t("Backup wird eingespielt", "Restoring backup"));
     let folder = PathBuf::from(&mods_folder);
     let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
@@ -309,16 +311,35 @@ async fn import_backup(app: tauri::AppHandle, mods_folder: String, src: String) 
     .map_err(|e| e.to_string())?
 }
 
-/// Öffnet (oder fokussiert) das Browserfenster für beamng.com bzw. Modland.
+/// Öffnet (oder fokussiert) das Browserfenster: beamng.com oder eine beliebige Adresse.
 #[tauri::command]
-fn open_store(app: tauri::AppHandle, site: String, mods_folders: Vec<String>, url: Option<String>) -> Result<(), String> {
-    let start = match (url, site.as_str()) {
-        (Some(u), _) => u,
-        (None, "modland") => browser::MODLAND_START.to_string(),
-        _ => browser::BEAMNG_START.to_string(),
+fn open_store(app: tauri::AppHandle, mods_folders: Vec<String>, url: Option<String>) -> Result<(), String> {
+    let start = match url {
+        Some(u) => bookmarks::normalize_url(&u).ok_or(i18n::t("Das ist keine gültige Adresse.", "That is not a valid address."))?,
+        None => browser::BEAMNG_START.parse().unwrap(),
     };
-    let start: url::Url = start.parse().map_err(|e| format!("Ungültige Adresse: {e}"))?;
     browser::open(&app, start, mods_folders.into_iter().map(PathBuf::from).collect())
+}
+
+#[tauri::command]
+fn set_language(lang: String) {
+    i18n::set(&lang);
+}
+
+#[tauri::command]
+fn get_bookmarks(app: tauri::AppHandle) -> Vec<bookmarks::Bookmark> {
+    bookmarks::load(&app)
+}
+
+#[tauri::command]
+fn add_bookmark(app: tauri::AppHandle, url: String, title: Option<String>) -> Result<Vec<bookmarks::Bookmark>, String> {
+    let u = bookmarks::normalize_url(&url).ok_or(i18n::t("Das ist keine gültige Adresse.", "That is not a valid address."))?;
+    bookmarks::add(&app, &u, title.as_deref())
+}
+
+#[tauri::command]
+fn remove_bookmark(app: tauri::AppHandle, url: String) -> Result<Vec<bookmarks::Bookmark>, String> {
+    bookmarks::remove(&app, &url)
 }
 
 #[derive(Serialize)]
@@ -361,13 +382,13 @@ async fn update_mod(app: tauri::AppHandle, mods_folder: String, file_name: Strin
     let meta = store::load_meta(&f)
         .get(&mods_folder)
         .and_then(|m| m.get(&file_name).cloned())
-        .ok_or("Keine Herkunftsdaten für diesen Mod.")?;
-    let rid = meta.resource_id.ok_or("Mod stammt nicht von beamng.com.")?;
+        .ok_or(i18n::t("Keine Herkunftsdaten für diesen Mod.", "No source data for this mod."))?;
+    let rid = meta.resource_id.ok_or(i18n::t("Mod stammt nicht von beamng.com.", "Mod is not from beamng.com."))?;
     let tmp = tmp_dir(&app)?;
     let app2 = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let client = store::http()?;
-        let latest = store::fetch_latest_version(&client, rid)?.ok_or("Keine Download-Version gefunden.")?;
+        let latest = store::fetch_latest_version(&client, rid)?.ok_or(i18n::t("Keine Download-Version gefunden.", "No download version found."))?;
         let (file, name) = store::download_beamng(&client, rid, latest, &tmp)?;
         let folder = PathBuf::from(&mods_folder);
         // alte Datei weg, falls der neue Name anders ist
@@ -400,6 +421,7 @@ async fn update_mod(app: tauri::AppHandle, mods_folder: String, file_name: Strin
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    i18n::init_from_env();
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
@@ -424,6 +446,10 @@ pub fn run() {
             reveal_mod,
             get_thumbs,
             open_store,
+            set_language,
+            get_bookmarks,
+            add_bookmark,
+            remove_bookmark,
             check_updates,
             update_mod
         ])

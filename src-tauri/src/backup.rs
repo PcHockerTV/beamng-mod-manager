@@ -6,6 +6,7 @@
 //!   bmm-meta.json     – Herkunft je Mod (Dateiname -> ModMeta)
 //!   mods/...          – Inhalt des Mod-Ordners
 
+use crate::i18n::t;
 use crate::manage::{mods_map, read_db, write_db};
 use crate::store::{self, ModMeta};
 use serde_json::{json, Value};
@@ -50,14 +51,14 @@ pub fn export(
     progress: impl Fn(u64, u64),
 ) -> Result<usize, String> {
     if !mods_folder.is_dir() {
-        return Err("Mod-Ordner existiert nicht.".into());
+        return Err(t("Mod-Ordner existiert nicht.", "Mods folder does not exist.").into());
     }
     let mut files = vec![];
     collect(mods_folder, mods_folder, &mut files);
     let total: u64 = files.iter().map(|f| f.2).sum();
 
     let tmp = dest.with_extension("part");
-    let mut w = zip::ZipWriter::new(fs::File::create(&tmp).map_err(|e| format!("Zieldatei nicht schreibbar: {e}"))?);
+    let mut w = zip::ZipWriter::new(fs::File::create(&tmp).map_err(|e| format!("{}: {e}", t("Zieldatei nicht schreibbar", "Target file not writable")))?);
     let small = SimpleFileOptions::default().compression_method(CompressionMethod::Deflated);
     w.start_file(MARKER, small).map_err(|e| e.to_string())?;
     w.write_all(json!({ "format": "beamng-mod-manager-backup", "version": 1, "created": store::now(), "files": files.len() }).to_string().as_bytes())
@@ -74,13 +75,13 @@ pub fn export(
             .compression_method(CompressionMethod::Stored)
             .large_file(*size >= u32::MAX as u64);
         w.start_file(format!("mods/{rel}"), opts).map_err(|e| e.to_string())?;
-        let mut f = fs::File::open(path).map_err(|e| format!("{rel} nicht lesbar: {e}"))?;
+        let mut f = fs::File::open(path).map_err(|e| format!("{rel}: {}: {e}", t("nicht lesbar", "not readable")))?;
         loop {
             let n = f.read(&mut buf).map_err(|e| e.to_string())?;
             if n == 0 {
                 break;
             }
-            w.write_all(&buf[..n]).map_err(|e| format!("Schreiben fehlgeschlagen (Platte voll?): {e}"))?;
+            w.write_all(&buf[..n]).map_err(|e| format!("{}: {e}", t("Schreiben fehlgeschlagen (Platte voll?)", "Write failed (disk full?)")))?;
             done += n as u64;
             progress(done, total);
         }
@@ -108,10 +109,10 @@ fn read_json<T: serde::de::DeserializeOwned + Default>(zip: &mut zip::ZipArchive
 }
 
 pub fn import(mods_folder: &Path, src: &Path, progress: impl Fn(u64, u64)) -> Result<Imported, String> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(src).map_err(|e| format!("Backup nicht lesbar: {e}"))?)
-        .map_err(|_| "Das ist keine gültige Backup-Datei.".to_string())?;
+    let mut zip = zip::ZipArchive::new(fs::File::open(src).map_err(|e| format!("{}: {e}", t("Backup nicht lesbar", "Backup not readable")))?)
+        .map_err(|_| t("Das ist keine gültige Backup-Datei.", "This is not a valid backup file.").to_string())?;
     if zip.by_name(MARKER).is_err() {
-        return Err("Das ist kein Backup dieser App (bmm-backup.json fehlt).".into());
+        return Err(t("Das ist kein Backup dieser App (bmm-backup.json fehlt).", "This is not a backup of this app (bmm-backup.json missing).").into());
     }
     let meta: HashMap<String, ModMeta> = read_json(&mut zip, META);
     let aliases: HashMap<String, String> = read_json(&mut zip, ALIASES);
@@ -141,8 +142,8 @@ pub fn import(mods_folder: &Path, src: &Path, progress: impl Fn(u64, u64)) -> Re
         }
         let tmp = dest.with_file_name(format!(".{}.part", dest.file_name().unwrap().to_string_lossy()));
         {
-            let mut out = fs::File::create(&tmp).map_err(|e| format!("Schreiben fehlgeschlagen: {e}"))?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| format!("Schreiben fehlgeschlagen (Platte voll?): {e}"))?;
+            let mut out = fs::File::create(&tmp).map_err(|e| format!("{}: {e}", t("Schreiben fehlgeschlagen", "Write failed")))?;
+            std::io::copy(&mut entry, &mut out).map_err(|e| format!("{}: {e}", t("Schreiben fehlgeschlagen (Platte voll?)", "Write failed (disk full?)")))?;
         }
         if dest.exists() && trash::delete(&dest).is_err() {
             let _ = fs::remove_file(&dest);
@@ -182,7 +183,7 @@ mod tests {
         write(src.join("db.json.bak"), b"alt").unwrap();
         write(src.join("db.json"), r#"{"mods":{"car":{"active":false},"map":{"active":true}}}"#).unwrap();
         let mut meta = HashMap::new();
-        meta.insert("car.zip".to_string(), ModMeta { origin: store::Origin::Modland, page_url: None, resource_id: None, version_id: None, installed_at: 1 });
+        meta.insert("car.zip".to_string(), ModMeta { origin: store::Origin::Other, page_url: None, resource_id: None, version_id: None, installed_at: 1 });
 
         let file = t.path().join("backup.zip");
         let mut aliases = HashMap::new();

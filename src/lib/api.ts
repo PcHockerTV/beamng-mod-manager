@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { t } from "$lib/i18n.svelte";
 
 export type InstallKind = "native" | "proton" | "windows" | "custom";
 export interface GameInstall {
@@ -75,12 +76,12 @@ export async function findConflicts(modsFolder: string): Promise<Conflict[]> {
 }
 export async function pickFolder(): Promise<string | null> {
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const r = await open({ directory: true, title: "BeamNG-User-Ordner oder mods-Ordner wählen" });
+  const r = await open({ directory: true, title: t("pickFolderTitle") });
   return typeof r === "string" ? r : null;
 }
 
 // ---- Schritt 3: Online-Quellen ----
-export type Origin = "beamng" | "modland" | "other";
+export type Origin = "beamng" | "other";
 export interface ModMeta {
   origin: Origin;
   pageUrl: string | null;
@@ -102,12 +103,34 @@ export interface StoreEvent {
 }
 
 export async function getMeta(modsFolder: string): Promise<Record<string, ModMeta>> {
-  if (!inTauri) return { "drift_park.zip": { origin: "beamng", pageUrl: null, resourceId: 1, versionId: 1, installedAt: 0 }, "etk_k_turbo_kit.zip": { origin: "modland", pageUrl: "https://www.modland.net/", resourceId: null, versionId: null, installedAt: 0 } };
+  if (!inTauri) return { "drift_park.zip": { origin: "beamng", pageUrl: null, resourceId: 1, versionId: 1, installedAt: 0 }, "etk_k_turbo_kit.zip": { origin: "other", pageUrl: "https://example.com/", resourceId: null, versionId: null, installedAt: 0 } };
   return invoke("get_meta", { modsFolder });
 }
-export async function openStore(site: "beamng" | "modland", modsFolders: string[], url?: string): Promise<void> {
-  if (!inTauri) return void window.open(url ?? (site === "modland" ? "https://www.modland.net/beamng.drive-mods" : "https://www.beamng.com/resources/"));
-  return invoke("open_store", { site, modsFolders, url: url ?? null });
+/** Browserfenster öffnen: ohne Adresse beamng.com, sonst die angegebene Seite. */
+export async function openStore(modsFolders: string[], url?: string): Promise<void> {
+  if (!inTauri) return void window.open(url ? (/^https?:\/\//i.test(url) ? url : "https://" + url) : "https://www.beamng.com/resources/");
+  return invoke("open_store", { modsFolders, url: url ?? null });
+}
+export interface Bookmark { title: string; url: string }
+let demoBookmarks: Bookmark[] = [{ title: "BeamNG Forum", url: "https://www.beamng.com/forums/" }];
+export async function getBookmarks(): Promise<Bookmark[]> {
+  return inTauri ? invoke("get_bookmarks") : [...demoBookmarks];
+}
+export async function addBookmark(url: string, title?: string): Promise<Bookmark[]> {
+  if (!inTauri) return (demoBookmarks = [...demoBookmarks.filter((b) => b.url !== url), { title: title || url, url }]);
+  return invoke("add_bookmark", { url, title: title ?? null });
+}
+export async function removeBookmark(url: string): Promise<Bookmark[]> {
+  if (!inTauri) return (demoBookmarks = demoBookmarks.filter((b) => b.url !== url));
+  return invoke("remove_bookmark", { url });
+}
+export async function onBookmarksChanged(cb: () => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen("bookmarks-changed", () => cb());
+}
+export async function setLanguage(lang: string): Promise<void> {
+  if (inTauri) await invoke("set_language", { lang });
 }
 export async function setStoreTargets(modsFolders: string[]): Promise<void> {
   if (inTauri) await invoke("set_store_targets", { modsFolders });
@@ -120,13 +143,13 @@ export interface Progress { done: number; total: number; label: string }
 export async function exportBackup(modsFolder: string): Promise<number | null> {
   const { save } = await import("@tauri-apps/plugin-dialog");
   const d = new Date().toISOString().slice(0, 10);
-  const dest = await save({ title: "Backup speichern", defaultPath: `beamng-mods-backup-${d}.zip`, filters: [{ name: "Backup", extensions: ["zip"] }] });
+  const dest = await save({ title: t("saveBackup"), defaultPath: `beamng-mods-backup-${d}.zip`, filters: [{ name: "Backup", extensions: ["zip"] }] });
   if (!dest) return null;
   return invoke("export_backup", { modsFolder, dest });
 }
 export async function importBackup(modsFolder: string): Promise<number | null> {
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const src = await open({ title: "Backup auswählen", filters: [{ name: "Backup", extensions: ["zip"] }] });
+  const src = await open({ title: t("chooseBackup"), filters: [{ name: "Backup", extensions: ["zip"] }] });
   if (typeof src !== "string") return null;
   return invoke("import_backup", { modsFolder, src });
 }
@@ -145,7 +168,7 @@ export async function updateMod(modsFolder: string, fileName: string): Promise<s
 }
 export async function installFromFile(modsFolders: string[]): Promise<string[] | null> {
   const { open } = await import("@tauri-apps/plugin-dialog");
-  const path = await open({ title: "Mod-Zip auswählen", filters: [{ name: "Zip", extensions: ["zip"] }] });
+  const path = await open({ title: t("chooseZip"), filters: [{ name: "Zip", extensions: ["zip"] }] });
   if (typeof path !== "string") return null;
   return invoke("install_from_file", { modsFolders, path });
 }

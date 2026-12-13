@@ -1,6 +1,6 @@
 [package]
 name = "beamng-mod-manager"
-version = "0.1.2"
+version = "0.2.0"
 description = "BeamNG.drive Mod Manager für Linux und Windows"
 authors = ["PcHocker"]
 license = "MIT"

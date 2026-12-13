@@ -5,7 +5,16 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
-## [0.1.2] – 2026-12-13
+## [0.2.0] – 2026-12-13
+
+### Neu
+- **Englische Oberfläche:** Die App spricht Deutsch oder Englisch. Standard ist die Systemsprache, umstellen lässt sich das unten links unter „Sprache“.
+- **Andere Website:** Statt eines festen zweiten Shops öffnet „Andere Website“ eine beliebige Adresse im eingebauten Browser. Downloads landen wie gewohnt direkt im Mod-Ordner.
+- **Lesezeichen:** Seiten lassen sich im Browserfenster mit ☆ oder im Dialog „Andere Website“ merken und von dort wieder öffnen.
+- **Adressfeld** in der Leiste des Browserfensters.
+
+### Geändert
+- Die feste Verknüpfung zu einer Mod-Seite eines Drittanbieters ist entfernt. Bereits installierte Mods von dort bleiben erhalten und laufen jetzt unter „Web“.
 
 ### Behoben
 - Im ⋯-Menü taten „Im Ordner zeigen“, „In andere Installation kopieren“ und „Löschen“ nichts. Das Menü hatte den Mod schon vergessen, bevor die Aktion lief.
@@ -14,7 +23,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 ## [0.1.1] – 2026-12-13
 
 ### Behoben
-- Downloads von Modland und Datei-Hostern funktionieren wieder: Direkte Datei-Links (.zip, .rar, .7z) speichert die App selbst, weil der eingebaute Linux-Browser das nicht zuverlässig kann.
+- Downloads von anderen Seiten und Datei-Hostern funktionieren wieder: Direkte Datei-Links (.zip, .rar, .7z) speichert die App selbst, weil der eingebaute Linux-Browser das nicht zuverlässig kann.
 - Links, die einen neuen Tab oder ein Popup öffnen wollen (externe Seiten, Hoster), öffnen sich jetzt im selben Fenster.
 
 ### Geändert
@@ -31,7 +40,7 @@ Erste Version.
 - **Mods verwalten:** aktivieren und deaktivieren (über BeamNGs `db.json`, mit Backup), löschen in den Papierkorb, Sperre solange das Spiel läuft.
 - **Mehrfachauswahl:** mehrere Mods gemeinsam aktivieren, deaktivieren oder löschen.
 - **Konflikterkennung:** zeigt Mods, die dieselben Dateien mitbringen. Readmes, Lizenzen, Vorschaubilder und Betriebssystem-Dateien werden ignoriert.
-- **Mods finden:** beamng.com und Modland im eingebauten Browserfenster mit Navigationsleiste. Downloads landen automatisch im Mod-Ordner, Zip-in-Zip-Pakete werden ausgepackt.
+- **Mods finden:** beamng.com und weitere Seiten im eingebauten Browserfenster mit Navigationsleiste. Downloads landen automatisch im Mod-Ordner, Zip-in-Zip-Pakete werden ausgepackt.
 - **Installationsziel:** Linux nativ, Proton oder beide gleichzeitig. Mods lassen sich zwischen Installationen kopieren.
 - **Zip-Datei installieren** von der Festplatte.
 - **Updates:** prüft Mods von beamng.com auf neue Versionen und aktualisiert sie mit einem Klick.

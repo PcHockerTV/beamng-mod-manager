@@ -5,6 +5,7 @@
 //! - Vor jedem Schreiben `db.json.bak` anlegen, atomar schreiben (tmp + rename).
 //! - Nur Pfade innerhalb des Mod-Ordners löschen, und zwar in den Papierkorb.
 
+use crate::i18n::t;
 use serde_json::{json, Map, Value};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -26,7 +27,7 @@ pub fn is_game_process(name: &str) -> bool {
 
 pub(crate) fn ensure_not_running() -> Result<(), String> {
     if game_running() {
-        Err("BeamNG läuft gerade. Bitte erst das Spiel schließen, sonst überschreibt es die Änderungen.".into())
+        Err(t("BeamNG läuft gerade. Bitte erst das Spiel schließen, sonst überschreibt es die Änderungen.", "BeamNG is running. Please close the game first, otherwise it overwrites the changes.").into())
     } else {
         Ok(())
     }
@@ -37,19 +38,19 @@ pub(crate) fn read_db(mods_folder: &Path) -> Result<Value, String> {
     if !p.exists() {
         return Ok(json!({ "mods": {} }));
     }
-    let s = fs::read_to_string(&p).map_err(|e| format!("db.json nicht lesbar: {e}"))?;
-    serde_json::from_str(&s).map_err(|e| format!("db.json ist kaputt, ich fasse sie lieber nicht an: {e}"))
+    let s = fs::read_to_string(&p).map_err(|e| format!("{}: {e}", t("db.json nicht lesbar", "db.json is not readable")))?;
+    serde_json::from_str(&s).map_err(|e| format!("{}: {e}", t("db.json ist kaputt, ich fasse sie lieber nicht an", "db.json is broken, not touching it")))
 }
 
 pub(crate) fn write_db(mods_folder: &Path, db: &Value) -> Result<(), String> {
     let p = mods_folder.join("db.json");
     if p.exists() {
-        fs::copy(&p, mods_folder.join("db.json.bak")).map_err(|e| format!("Backup fehlgeschlagen: {e}"))?;
+        fs::copy(&p, mods_folder.join("db.json.bak")).map_err(|e| format!("{}: {e}", t("Backup fehlgeschlagen", "Backup failed")))?;
     }
     let tmp = mods_folder.join("db.json.tmp");
     let data = serde_json::to_string_pretty(db).map_err(|e| e.to_string())?;
-    fs::write(&tmp, data).map_err(|e| format!("Schreiben fehlgeschlagen: {e}"))?;
-    fs::rename(&tmp, &p).map_err(|e| format!("Schreiben fehlgeschlagen: {e}"))
+    fs::write(&tmp, data).map_err(|e| format!("{}: {e}", t("Schreiben fehlgeschlagen", "Write failed")))?;
+    fs::rename(&tmp, &p).map_err(|e| format!("{}: {e}", t("Schreiben fehlgeschlagen", "Write failed")))
 }
 
 pub(crate) fn mods_map(db: &mut Value) -> &mut Map<String, Value> {
@@ -72,12 +73,12 @@ fn game_path(mods_folder: &Path, path: &Path) -> String {
 
 /// Prüft, dass `path` wirklich im Mod-Ordner liegt (Schutz vor Unfug).
 fn inside(mods_folder: &Path, path: &Path) -> Result<PathBuf, String> {
-    let base = fs::canonicalize(mods_folder).map_err(|e| format!("Mod-Ordner nicht gefunden: {e}"))?;
-    let p = fs::canonicalize(path).map_err(|e| format!("Mod nicht gefunden: {e}"))?;
+    let base = fs::canonicalize(mods_folder).map_err(|e| format!("{}: {e}", t("Mod-Ordner nicht gefunden", "Mods folder not found")))?;
+    let p = fs::canonicalize(path).map_err(|e| format!("{}: {e}", t("Mod nicht gefunden", "Mod not found")))?;
     if p.starts_with(&base) && p != base {
         Ok(p)
     } else {
-        Err("Pfad liegt nicht im Mod-Ordner.".into())
+        Err(t("Pfad liegt nicht im Mod-Ordner.", "Path is not inside the mods folder.").into())
     }
 }
 
@@ -109,7 +110,7 @@ pub fn set_active(mods_folder: &Path, key: &str, path: &Path, active: bool) -> R
 
 pub fn delete_unchecked(mods_folder: &Path, key: &str, path: &Path) -> Result<(), String> {
     let p = inside(mods_folder, path)?;
-    trash::delete(&p).map_err(|e| format!("Konnte nicht in den Papierkorb verschieben: {e}"))?;
+    trash::delete(&p).map_err(|e| format!("{}: {e}", t("Konnte nicht in den Papierkorb verschieben", "Could not move to trash")))?;
     let mut db = read_db(mods_folder)?;
     if mods_map(&mut db).remove(key).is_some() {
         write_db(mods_folder, &db)?;
