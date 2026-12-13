@@ -22,6 +22,8 @@ Fertige Pakete gibt's unter **Releases**:
 - **Linux:** `.AppImage` (läuft überall: `chmod +x` und starten), `.rpm` für Fedora, `.deb` für Debian/Ubuntu
 - **Windows:** `…-setup.exe`
 
+Was sich in welcher Version geändert hat, steht im [CHANGELOG](CHANGELOG.md).
+
 
 **Konflikte:** Zwei Mods, die dieselbe Datei (Groß-/Kleinschreibung egal) mitbringen. Dateien im
 Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nicht.

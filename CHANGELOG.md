@@ -1,0 +1,41 @@
+# Changelog
+
+Alle nennenswerten Änderungen am BeamNG Mod Manager. Neueste Version oben.
+Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
+
+## [Unveröffentlicht]
+
+## [0.1.1] – 2026-12-13
+
+### Behoben
+- Downloads von Modland und Datei-Hostern funktionieren wieder: Direkte Datei-Links (.zip, .rar, .7z) speichert die App selbst, weil der eingebaute Linux-Browser das nicht zuverlässig kann.
+- Links, die einen neuen Tab oder ein Popup öffnen wollen (externe Seiten, Hoster), öffnen sich jetzt im selben Fenster.
+
+### Geändert
+- Hinweis „Inoffizielles Fan-Projekt“ in App und README.
+- Web-Abfragen melden sich mit Name, Version und Repo-Link.
+- MIT-Lizenz hinzugefügt.
+
+## [0.1.0] – 2026-12-13
+
+Erste Version.
+
+### Neu
+- **Spielerkennung:** findet BeamNG.drive automatisch, nativ unter Linux, über Steam/Proton (alle Steam-Bibliotheken, auch Flatpak- und Snap-Steam) und unter Windows. Eigene Ordner lassen sich zusätzlich auswählen.
+- **Mods verwalten:** aktivieren und deaktivieren (über BeamNGs `db.json`, mit Backup), löschen in den Papierkorb, Sperre solange das Spiel läuft.
+- **Mehrfachauswahl:** mehrere Mods gemeinsam aktivieren, deaktivieren oder löschen.
+- **Konflikterkennung:** zeigt Mods, die dieselben Dateien mitbringen. Readmes, Lizenzen, Vorschaubilder und Betriebssystem-Dateien werden ignoriert.
+- **Mods finden:** beamng.com und Modland im eingebauten Browserfenster mit Navigationsleiste. Downloads landen automatisch im Mod-Ordner, Zip-in-Zip-Pakete werden ausgepackt.
+- **Installationsziel:** Linux nativ, Proton oder beide gleichzeitig. Mods lassen sich zwischen Installationen kopieren.
+- **Zip-Datei installieren** von der Festplatte.
+- **Updates:** prüft Mods von beamng.com auf neue Versionen und aktualisiert sie mit einem Klick.
+- **Backup:** alle Mods samt Aktiv-Status, Herkunft und Anzeigenamen exportieren und wieder einspielen.
+- **Umbenennen:** eigener Anzeigename pro Mod, die Datei bleibt unverändert (Updates funktionieren weiter).
+- **Ansichten:** Liste oder Kacheln mit Vorschaubildern aus den Mods.
+- **Mod-Ordner öffnen** und einzelne Mods im Dateimanager zeigen.
+- Oberfläche im Liquid-Glass-Look, eigenes App-Icon.
+- Installer: AppImage, .rpm, .deb (Linux) und Setup/MSI (Windows), gebaut per GitHub Actions.
+
+[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/PcHockerTV/beamng-mod-manager/releases/tag/v0.1.0

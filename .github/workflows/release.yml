@@ -43,14 +43,33 @@ jobs:
         working-directory: src-tauri
         run: cargo test
 
+      - name: Release-Text aus CHANGELOG.md holen
+        id: notes
+        shell: bash
+        run: |
+          VERSION=$(node -p "require('./package.json').version")
+          # Abschnitt "## [VERSION]" bis zur nächsten "## ["-Überschrift
+          NOTES=$(awk -v v="$VERSION" '
+            $0 ~ "^## \\[" v "\\]" {on=1; next}
+            on && /^## \[/ {exit}
+            on {print}
+          ' CHANGELOG.md)
+          {
+            echo "body<<__EOF__"
+            echo "$NOTES"
+            echo ""
+            echo "---"
+            echo "**Linux:** \`.AppImage\` (überall: \`chmod +x\`, starten), \`.rpm\` für Fedora, \`.deb\` für Debian/Ubuntu."
+            echo "**Windows:** die \`-setup.exe\` ausführen."
+            echo "__EOF__"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           tagName: v__VERSION__
           releaseName: "BeamNG Mod Manager v__VERSION__"
-          releaseBody: |
-            **Linux:** `.AppImage` herunterladen, ausführbar machen (`chmod +x`) und starten. Für Fedora gibt's die `.rpm`, für Debian/Ubuntu die `.deb`.
-            **Windows:** die `-setup.exe` ausführen.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
           prerelease: false
