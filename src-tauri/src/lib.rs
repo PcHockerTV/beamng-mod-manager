@@ -122,14 +122,10 @@ async fn open_folder(path: String) -> Result<(), String> {
 async fn reveal_mod(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         let p = PathBuf::from(&path);
-        if cfg!(target_os = "linux") {
-            let dir = p.parent().ok_or("Kein übergeordneter Ordner.")?;
-            tauri_plugin_opener::open_path(dir, None::<&str>).map_err(|e| format!("Ordner ließ sich nicht öffnen: {e}"))
-        } else {
-            tauri_plugin_opener::reveal_item_in_dir(&p)
-                .or_else(|_| tauri_plugin_opener::open_path(p.parent().unwrap_or(&p), None::<&str>))
-                .map_err(|e| format!("Ließ sich nicht anzeigen: {e}"))
-        }
+        // Erst mit Markierung (FileManager1/Explorer); klappt das nicht, einfach den Ordner öffnen.
+        tauri_plugin_opener::reveal_item_in_dir(&p)
+            .or_else(|_| tauri_plugin_opener::open_path(p.parent().unwrap_or(&p), None::<&str>))
+            .map_err(|e| format!("Ließ sich nicht anzeigen: {e}"))
     })
     .await
     .map_err(|e| e.to_string())?

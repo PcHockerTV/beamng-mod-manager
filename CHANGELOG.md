@@ -9,7 +9,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Behoben
 - Im ⋯-Menü taten „Im Ordner zeigen“, „In andere Installation kopieren“ und „Löschen“ nichts. Das Menü hatte den Mod schon vergessen, bevor die Aktion lief.
-- „Im Ordner zeigen“ öffnet unter Linux jetzt zuverlässig den Ordner des Mods im Dateimanager (ohne Markierung der Datei, die klappte nicht mit jedem Dateimanager).
+- „Im Ordner zeigen“ öffnet den Ordner des Mods und markiert die Datei (z. B. in Dolphin). Kann der Dateimanager das nicht, geht stattdessen einfach der Ordner auf.
 
 ## [0.1.1] – 2026-12-13
 
