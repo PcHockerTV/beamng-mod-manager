@@ -32,15 +32,6 @@ Was sich in welcher Version geändert hat, steht im [CHANGELOG](CHANGELOG.md).
 **Konflikte:** Zwei Mods, die dieselbe Datei (Groß-/Kleinschreibung egal) mitbringen. Dateien im
 Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nicht.
 
-**Offizielles Repo:** keine öffentliche API. Das Spiel nutzt intern `api.beamng.com` mit einem Token,
-das die Engine erzeugt. Mod-Seiten haben die Form `beamng.com/resources/<slug>.<id>/`; Downloads gehen
-dort über die Webseite. Die Nutzungsbedingungen erlauben nur persönliche, nicht-kommerzielle Nutzung
-und sagen nichts explizit zu Tools/Scraping. Also: höflich, mit Rate-Limit, und vor einer
-Veröffentlichung bei BeamNG nachfragen.
-
-**Modland:** keine API, kein RSS. Downloads liegen bei externen Hostern (z.B. Modsfire), also
-Seite parsen und Hoster-Link folgen. Fragil: jede Layout-Änderung kann das brechen.
-
 ## Online-Quellen
 
 - **Eingebauter Browser:** „Mods finden“ öffnet beamng.com bzw. Modland in einem eigenen Fenster.
