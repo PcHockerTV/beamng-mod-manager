@@ -1,0 +1,107 @@
+# BeamNG Mod Manager
+
+[English](README.md) | **Deutsch**
+
+Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + SvelteKit, Oberfläche im Liquid-Glass-Look.
+
+> **Inoffizielles Fan-Projekt.** Nicht mit der BeamNG GmbH verbunden und von ihr weder
+> unterstützt noch geprüft. „BeamNG“ und „BeamNG.drive“ sind Marken der BeamNG GmbH.
+> Die App verteilt keine Mods: Sie lädt nur herunter, was du selbst auf den Seiten anklickst.
+> Rechte an den Mods liegen bei ihren Autoren.
+
+Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils von Claude (KI-Modell von Anthropic) geschrieben, im Auftrag und unter Aufsicht des Maintainers. Ja, wirklich. Bitte Fehler melden, statt still zu leiden.
+
+## Screenshots
+
+| Liste | Kacheln mit Vorschaubildern |
+|---|---|
+| ![Mod-Liste](docs/screenshots/liste.jpg) | ![Kachelansicht](docs/screenshots/kacheln.jpg) |
+| **Konflikte** | **Downloads dieser Sitzung** |
+| ![Konflikte](docs/screenshots/konflikte.jpg) | ![Download-Verlauf](docs/screenshots/downloads.jpg) |
+
+<p align="center"><img src="docs/screenshots/website-en.jpg" alt="Andere Website öffnen (englische Oberfläche)" width="70%"><br><em>„Andere Website“ mit Lesezeichen, hier mit englischer Oberfläche</em></p>
+
+<sub>Die Bilder stammen aus dem Demo-Modus, Mods und Pfade sind Beispieldaten.</sub>
+
+## Funktionen
+
+- **Spielerkennung:** findet BeamNG.drive automatisch, nativ unter Linux, über Steam/Proton und unter Windows. Eigene Ordner lassen sich dazu auswählen.
+- **Mods verwalten:** aktivieren und deaktivieren, löschen (Papierkorb), mehrere auf einmal. Gesperrt, solange das Spiel läuft.
+- **Konflikte erkennen:** zeigt Mods, die dieselben Dateien mitbringen.
+- **Mods finden:** beamng.com oder eine eigene Adresse im eingebauten Browser, Downloads landen direkt im Mod-Ordner. Lesezeichen und Download-Verlauf inklusive.
+- **Updates** für Mods von beamng.com, **Zip-Datei installieren** von der Festplatte.
+- **Installationsziel:** Linux nativ, Proton oder beide. Mods lassen sich zwischen Installationen kopieren.
+- **Backup:** alle Mods samt Aktiv-Status exportieren und wieder einspielen.
+- **Anzeigenamen**, **Liste oder Kacheln** mit Vorschaubildern, Oberfläche auf **Deutsch und Englisch**.
+
+## Ziele
+
+Was als Nächstes geplant ist, ohne festes Datum:
+
+- [ ] **Einstellungsseite:** ein eigener Bereich für Einstellungen. Die Sprachauswahl zieht dorthin um, weitere Optionen kommen dazu.
+- [ ] **Mod-Kategorien:** erkennen, ob ein Mod ein Fahrzeug, eine Karte oder etwas anderes ist, und danach filtern und sortieren.
+- [ ] **Fenstergröße merken:** Die App öffnet sich in der Größe, in der sie zuletzt geschlossen wurde.
+
+Ideen und Fehlerberichte gern als Issue.
+
+## Installieren
+
+Fertige Pakete gibt's unter **Releases**:
+- **Linux:** `.AppImage` (läuft überall: `chmod +x` und starten), `.rpm` für Fedora, `.deb` für Debian/Ubuntu
+- **Windows:** `…-setup.exe`
+
+Was sich in welcher Version geändert hat, steht im [CHANGELOG](CHANGELOG.md).
+
+
+**Konflikte:** Zwei Mods, die dieselbe Datei (Groß-/Kleinschreibung egal) mitbringen. Dateien im
+Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nicht.
+
+## Online-Quellen
+
+- **Eingebauter Browser:** „BeamNG-Repo“ öffnet beamng.com in einem eigenen Fenster, „Andere Website“
+  fragt nach einer Adresse oder einem Lesezeichen. Die Leiste im Fenster hat ein Adressfeld und ☆ zum
+  Merken von Seiten (`<App-Daten>/bookmarks.json`). Jeder Download wird abgefangen, geprüft (muss eine
+  Zip sein) und landet direkt im Mod-Ordner der links ausgewählten Installation. Zip-in-Zip-Pakete werden ausgepackt,
+  Nicht-Zips (.rar, .7z) werden abgelehnt.
+- **Download-Verlauf:** ⬇ in der Browserleiste (und links in der App) zeigt alle Downloads dieser Sitzung mit
+  Status und Fehlergrund. Die Liste lebt nur im Speicher und ist nach dem Beenden weg.
+- **Herkunft:** Die App merkt sich in `<App-Daten>/installed.json`, woher ein Mod kam.
+- **Updates:** Für Mods von beamng.com wird die Mod-Seite abgefragt (`/resources/<id>/`) und die
+  Versions-ID im Download-Link verglichen. Abos aus dem In-Game-Repo (`mods/repo/`) aktualisiert das
+  Spiel selbst. Für andere Seiten gibt es keine verlässliche Versionsangabe, dort hilft „Seite öffnen“.
+
+## Backup
+
+„Backup“ sichert den kompletten Mod-Ordner der gewählten Installation (Zips, entpackte Mods,
+Repo-Abos, `db.json`) plus die Herkunftsdaten in eine `.zip`. Ohne Kompression, weil Mods schon
+gepackt sind. Beim Import werden gleichnamige Mods ersetzt (alte in den Papierkorb), der Aktiv-Status
+aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solange BeamNG läuft.
+
+## Anzeigenamen und Vorschaubilder
+
+- **Umbenennen** (Doppelklick auf den Namen oder Menü „⋯“) ändert nur den Namen in der App
+  (`<App-Daten>/aliases.json`). Die Datei bleibt, damit `db.json`, Updates und Konfliktsuche weiter passen.
+- **Vorschaubilder** kommen aus dem Mod selbst, in dieser Reihenfolge: `mod_info/*/icon.*`,
+  `vehicles/<auto>/default.*`, Karten-Previews, Bilder mit „preview“/„thumb“, Konfigurationsbilder.
+  Für Mods von beamng.com ohne eigenes Bild wird das Icon der Mod-Seite genommen. Cache: `<App-Cache>/thumbs`.
+
+## Umgang mit den Webseiten
+
+- Alle Seiten werden in einem echten Browserfenster angezeigt, inklusive Werbung.
+- Andere Seiten und Datei-Hoster laufen ganz normal im Browser (Seiten, Wartezeiten, Werbung). Erst wenn du dort
+  auf einen direkten Datei-Link (.zip/.rar/.7z) klickst, speichert die App diese Datei selbst, weil der
+  eingebaute Linux-Browser das nicht zuverlässig kann. beamng.com-Downloadlinks lädt sie direkt.
+- Eigene Abfragen (nur Update-Prüfung auf beamng.com) laufen mit Pause dazwischen und mit der Kennung
+  `BeamNG-Mod-Manager/<version> (+https://github.com/PcHockerTV/beamng-mod-manager)`, damit Betreiber
+  wissen, wer anfragt und wie sie uns erreichen.
+- Es werden keine Logins, Captchas oder Bezahlschranken umgangen und keine Daten gesammelt.
+- Bitte lade Mods nur dort, wo ihre Ersteller sie selbst veröffentlicht haben.
+
+## Sprache
+
+Die Oberfläche gibt es auf Deutsch und Englisch. Standard ist die Systemsprache, unten links unter
+„Sprache“ / „Language“ lässt sie sich fest einstellen.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).

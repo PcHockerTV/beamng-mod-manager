@@ -1,107 +1,106 @@
 # BeamNG Mod Manager
 
-Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + SvelteKit, Oberfläche im Liquid-Glass-Look.
+**English** | [Deutsch](README.de.md)
 
-> **Inoffizielles Fan-Projekt.** Nicht mit der BeamNG GmbH verbunden und von ihr weder
-> unterstützt noch geprüft. „BeamNG“ und „BeamNG.drive“ sind Marken der BeamNG GmbH.
-> Die App verteilt keine Mods: Sie lädt nur herunter, was du selbst auf den Seiten anklickst.
-> Rechte an den Mods liegen bei ihren Autoren.
+A mod manager for BeamNG.drive. Linux first, Windows too. Built with Tauri 2 (Rust) and SvelteKit, with a "liquid glass" look.
+
+> **Unofficial fan project.** Not affiliated with, endorsed or reviewed by BeamNG GmbH.
+> "BeamNG" and "BeamNG.drive" are trademarks of BeamNG GmbH.
+> The app does not distribute mods: it only downloads what you click on yourself.
+> All rights to the mods belong to their authors.
 
 AI notice: This project was created with AI assistance. Most of the code and documentation was written by Claude (Anthropic's AI model) under the direction of and reviewed by the maintainer. Please report anything that looks wrong.
 
-Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils von Claude (KI-Modell von Anthropic) geschrieben, im Auftrag und unter Aufsicht des Maintainers. Ja, wirklich. Bitte Fehler melden, statt still zu leiden.
-
 ## Screenshots
 
-| Liste | Kacheln mit Vorschaubildern |
+| List | Tiles with previews |
 |---|---|
-| ![Mod-Liste](docs/screenshots/liste.jpg) | ![Kachelansicht](docs/screenshots/kacheln.jpg) |
-| **Konflikte** | **Downloads dieser Sitzung** |
-| ![Konflikte](docs/screenshots/konflikte.jpg) | ![Download-Verlauf](docs/screenshots/downloads.jpg) |
+| ![Mod list](docs/screenshots/en-list.jpg) | ![Tile view](docs/screenshots/en-tiles.jpg) |
+| **Conflicts** | **Downloads this session** |
+| ![Conflicts](docs/screenshots/en-conflicts.jpg) | ![Download history](docs/screenshots/en-downloads.jpg) |
 
-<p align="center"><img src="docs/screenshots/website-en.jpg" alt="Andere Website öffnen (englische Oberfläche)" width="70%"><br><em>„Andere Website“ mit Lesezeichen, hier mit englischer Oberfläche</em></p>
+<p align="center"><img src="docs/screenshots/website-en.jpg" alt="Open another website" width="70%"><br><em>"Other website" with bookmarks</em></p>
 
-<sub>Die Bilder stammen aus dem Demo-Modus, Mods und Pfade sind Beispieldaten.</sub>
+<sub>Screenshots are from demo mode, mods and paths are sample data.</sub>
 
-## Funktionen
+## Features
 
-- **Spielerkennung:** findet BeamNG.drive automatisch, nativ unter Linux, über Steam/Proton und unter Windows. Eigene Ordner lassen sich dazu auswählen.
-- **Mods verwalten:** aktivieren und deaktivieren, löschen (Papierkorb), mehrere auf einmal. Gesperrt, solange das Spiel läuft.
-- **Konflikte erkennen:** zeigt Mods, die dieselben Dateien mitbringen.
-- **Mods finden:** beamng.com oder eine eigene Adresse im eingebauten Browser, Downloads landen direkt im Mod-Ordner. Lesezeichen und Download-Verlauf inklusive.
-- **Updates** für Mods von beamng.com, **Zip-Datei installieren** von der Festplatte.
-- **Installationsziel:** Linux nativ, Proton oder beide. Mods lassen sich zwischen Installationen kopieren.
-- **Backup:** alle Mods samt Aktiv-Status exportieren und wieder einspielen.
-- **Anzeigenamen**, **Liste oder Kacheln** mit Vorschaubildern, Oberfläche auf **Deutsch und Englisch**.
+- **Game detection:** finds BeamNG.drive automatically, native on Linux, via Steam/Proton and on Windows. You can add your own folders too.
+- **Manage mods:** enable, disable and delete (to the trash), several at once. Locked while the game is running.
+- **Conflict detection:** shows mods that ship the same files.
+- **Find mods:** beamng.com or any address in the built-in browser, downloads go straight into the mods folder. Bookmarks and download history included.
+- **Updates** for mods from beamng.com, **install a zip file** from disk.
+- **Install target:** Linux native, Proton or both. Mods can be copied between installations.
+- **Backup:** export all mods including their enabled state, and restore them.
+- **Display names**, **list or tiles** with preview images, UI in **English and German**.
 
-## Ziele
+## Roadmap
 
-Was als Nächstes geplant ist, ohne festes Datum:
+Planned next, no fixed dates:
 
-- [ ] **Einstellungsseite:** ein eigener Bereich für Einstellungen. Die Sprachauswahl zieht dorthin um, weitere Optionen kommen dazu.
-- [ ] **Mod-Kategorien:** erkennen, ob ein Mod ein Fahrzeug, eine Karte oder etwas anderes ist, und danach filtern und sortieren.
-- [ ] **Fenstergröße merken:** Die App öffnet sich in der Größe, in der sie zuletzt geschlossen wurde.
+- [ ] **Settings page:** a dedicated place for settings. The language switch moves there, more options will follow.
+- [ ] **Mod categories:** detect whether a mod is a vehicle, a map or something else, and filter and sort by it.
+- [ ] **Remember window size:** the app opens at the size it was last closed with.
 
-Ideen und Fehlerberichte gern als Issue.
+Ideas and bug reports are welcome as issues.
 
-## Installieren
+## Install
 
-Fertige Pakete gibt's unter **Releases**:
-- **Linux:** `.AppImage` (läuft überall: `chmod +x` und starten), `.rpm` für Fedora, `.deb` für Debian/Ubuntu
+Ready-made packages are under **Releases**:
+- **Linux:** `.AppImage` (runs everywhere: `chmod +x` and start it), `.rpm` for Fedora, `.deb` for Debian/Ubuntu
 - **Windows:** `…-setup.exe`
 
-Was sich in welcher Version geändert hat, steht im [CHANGELOG](CHANGELOG.md).
+What changed in which version is in the [CHANGELOG](CHANGELOG.md) (German).
 
+**Conflicts:** two mods that ship the same file (case-insensitive). Files in a mod's root folder
+(`info.json`, readmes), `mod_info/`, documentation and preview images do not count.
 
-**Konflikte:** Zwei Mods, die dieselbe Datei (Groß-/Kleinschreibung egal) mitbringen. Dateien im
-Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nicht.
+## Online sources
 
-## Online-Quellen
-
-- **Eingebauter Browser:** „BeamNG-Repo“ öffnet beamng.com in einem eigenen Fenster, „Andere Website“
-  fragt nach einer Adresse oder einem Lesezeichen. Die Leiste im Fenster hat ein Adressfeld und ☆ zum
-  Merken von Seiten (`<App-Daten>/bookmarks.json`). Jeder Download wird abgefangen, geprüft (muss eine
-  Zip sein) und landet direkt im Mod-Ordner der links ausgewählten Installation. Zip-in-Zip-Pakete werden ausgepackt,
-  Nicht-Zips (.rar, .7z) werden abgelehnt.
-- **Download-Verlauf:** ⬇ in der Browserleiste (und links in der App) zeigt alle Downloads dieser Sitzung mit
-  Status und Fehlergrund. Die Liste lebt nur im Speicher und ist nach dem Beenden weg.
-- **Herkunft:** Die App merkt sich in `<App-Daten>/installed.json`, woher ein Mod kam.
-- **Updates:** Für Mods von beamng.com wird die Mod-Seite abgefragt (`/resources/<id>/`) und die
-  Versions-ID im Download-Link verglichen. Abos aus dem In-Game-Repo (`mods/repo/`) aktualisiert das
-  Spiel selbst. Für andere Seiten gibt es keine verlässliche Versionsangabe, dort hilft „Seite öffnen“.
+- **Built-in browser:** "BeamNG repository" opens beamng.com in its own window, "Other website" asks for
+  an address or a bookmark. The bar in that window has an address field and ☆ to bookmark pages
+  (`<app data>/bookmarks.json`). Every download is intercepted, checked (must be a zip) and goes straight
+  into the mods folder of the installation selected on the left. Zip-in-zip packages are unpacked,
+  non-zips (.rar, .7z) are rejected.
+- **Download history:** ⬇ in the browser bar (and on the left in the app) lists all downloads of this session
+  with their status and the reason for any failure. The list lives in memory only and is gone after quitting.
+- **Source:** the app remembers in `<app data>/installed.json` where a mod came from.
+- **Updates:** for mods from beamng.com the mod page (`/resources/<id>/`) is queried and the version ID in
+  the download link is compared. Subscriptions from the in-game repository (`mods/repo/`) are updated by
+  the game itself. Other sites have no reliable version info, use "Open page" there.
 
 ## Backup
 
-„Backup“ sichert den kompletten Mod-Ordner der gewählten Installation (Zips, entpackte Mods,
-Repo-Abos, `db.json`) plus die Herkunftsdaten in eine `.zip`. Ohne Kompression, weil Mods schon
-gepackt sind. Beim Import werden gleichnamige Mods ersetzt (alte in den Papierkorb), der Aktiv-Status
-aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solange BeamNG läuft.
+"Backup" saves the whole mods folder of the selected installation (zips, unpacked mods, repository
+subscriptions, `db.json`) plus the source data into one `.zip`, uncompressed because mods are already
+packed. Restoring replaces mods with the same name (old ones go to the trash), takes the enabled state
+from the backup and keeps everything else. Restoring is locked while BeamNG is running.
 
-## Anzeigenamen und Vorschaubilder
+## Display names and previews
 
-- **Umbenennen** (Doppelklick auf den Namen oder Menü „⋯“) ändert nur den Namen in der App
-  (`<App-Daten>/aliases.json`). Die Datei bleibt, damit `db.json`, Updates und Konfliktsuche weiter passen.
-- **Vorschaubilder** kommen aus dem Mod selbst, in dieser Reihenfolge: `mod_info/*/icon.*`,
-  `vehicles/<auto>/default.*`, Karten-Previews, Bilder mit „preview“/„thumb“, Konfigurationsbilder.
-  Für Mods von beamng.com ohne eigenes Bild wird das Icon der Mod-Seite genommen. Cache: `<App-Cache>/thumbs`.
+- **Rename** (double-click the name or use the "⋯" menu) only changes the name inside the app
+  (`<app data>/aliases.json`). The file stays as it is, so `db.json`, updates and conflict detection keep working.
+- **Preview images** come from the mod itself, in this order: `mod_info/*/icon.*`, `vehicles/<car>/default.*`,
+  map previews, images named "preview"/"thumb", configuration images. Mods from beamng.com without their
+  own image use the icon of their mod page. Cache: `<app cache>/thumbs`.
 
-## Umgang mit den Webseiten
+## How the app treats websites
 
-- Alle Seiten werden in einem echten Browserfenster angezeigt, inklusive Werbung.
-- Andere Seiten und Datei-Hoster laufen ganz normal im Browser (Seiten, Wartezeiten, Werbung). Erst wenn du dort
-  auf einen direkten Datei-Link (.zip/.rar/.7z) klickst, speichert die App diese Datei selbst, weil der
-  eingebaute Linux-Browser das nicht zuverlässig kann. beamng.com-Downloadlinks lädt sie direkt.
-- Eigene Abfragen (nur Update-Prüfung auf beamng.com) laufen mit Pause dazwischen und mit der Kennung
-  `BeamNG-Mod-Manager/<version> (+https://github.com/PcHockerTV/beamng-mod-manager)`, damit Betreiber
-  wissen, wer anfragt und wie sie uns erreichen.
-- Es werden keine Logins, Captchas oder Bezahlschranken umgangen und keine Daten gesammelt.
-- Bitte lade Mods nur dort, wo ihre Ersteller sie selbst veröffentlicht haben.
+- All sites are shown in a real browser window, ads included.
+- Other sites and file hosters work like in any browser (pages, wait times, ads). Only when you click a
+  direct file link (.zip/.rar/.7z) there does the app save that file itself, because the built-in Linux
+  browser cannot do that reliably. beamng.com download links are fetched directly.
+- The app's own requests (only the update check on beamng.com) are spaced out and identify themselves as
+  `BeamNG-Mod-Manager/<version> (+https://github.com/PcHockerTV/beamng-mod-manager)`, so site operators
+  know who is asking and how to reach us.
+- No logins, captchas or paywalls are bypassed, and no data is collected.
+- Please only download mods where their creators published them.
 
-## Sprache
+## Language
 
-Die Oberfläche gibt es auf Deutsch und Englisch. Standard ist die Systemsprache, unten links unter
-„Sprache“ / „Language“ lässt sie sich fest einstellen.
+The UI is available in English and German. It follows the system language by default; you can pick one
+at the bottom left under "Language" / "Sprache".
 
-## Lizenz
+## License
 
-MIT, siehe [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
