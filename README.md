@@ -9,7 +9,18 @@ Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + Svel
 - [x] Schritt 3: Installieren über eingebauten Browser (beamng.com, Modland), Zip-Datei installieren, Updates für beamng.com-Mods
 - [x] Extra: Backup (Export/Import), Installieren nach Linux/Proton/beide, Mods zwischen Installationen kopieren
 - [x] Extra: Mod-Ordner öffnen, Anzeigenamen (Datei bleibt unverändert), Kachelansicht mit Vorschaubildern
-- [ ] Schritt 4: AppImage + Windows-Installer per GitHub Actions
+- [x] Schritt 4: AppImage, .rpm, .deb und Windows-Installer per GitHub Actions
+
+## Installieren
+
+Fertige Pakete gibt's unter **Releases**:
+- **Linux:** `.AppImage` (läuft überall: `chmod +x` und starten), `.rpm` für Fedora, `.deb` für Debian/Ubuntu
+- **Windows:** `…-setup.exe`
+
+## Neue Version veröffentlichen
+
+Version in `package.json`, `src-tauri/Cargo.toml` und `src-tauri/tauri.conf.json` hochzählen, committen,
+dann `git tag v0.2.0 && git push --tags`. GitHub baut die Installer und hängt sie an ein Release.
 
 ## Entwickeln
 

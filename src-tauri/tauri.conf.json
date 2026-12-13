@@ -38,6 +38,15 @@
       "icons/128x128@2x.png",
       "icons/icon.icns",
       "icons/icon.ico"
-    ]
+    ],
+    "category": "Game",
+    "shortDescription": "Mod Manager für BeamNG.drive",
+    "longDescription": "Mods für BeamNG.drive verwalten: aktivieren, löschen, Konflikte finden, aus dem BeamNG-Repo und von Modland installieren, Backups. Linux (nativ und Proton) und Windows.",
+    "publisher": "PcHocker",
+    "linux": {
+      "rpm": {
+        "depends": []
+      }
+    }
   }
 }
