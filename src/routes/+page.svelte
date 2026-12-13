@@ -435,6 +435,7 @@
     {#if inTauri}
       <button class="ghost" onclick={installZip}>Zip-Datei installieren …</button>
     {/if}
+    <p class="disclaimer">Inoffizielles Fan-Projekt, nicht mit der BeamNG GmbH oder Modland verbunden.</p>
   </aside>
 
   <main class="glass content">
@@ -842,6 +843,7 @@
   .tile-body .name { flex-wrap: wrap; }
   .tile-foot { display: flex; align-items: center; gap: 10px; }
   .tile-foot .size { margin-left: auto; }
+  .disclaimer { margin: auto 6px 0; padding-top: 16px; font-size: 0.7rem; line-height: 1.4; color: rgba(244, 246, 251, 0.45); }
   .targets { display: flex; flex-direction: column; gap: 4px; padding: 4px 6px 6px; }
   .small { font-size: 0.75rem; }
   .check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }

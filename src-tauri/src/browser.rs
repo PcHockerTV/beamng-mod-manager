@@ -2,7 +2,7 @@
 //! einer kleinen Navigationsleiste. Mod-Downloads werden abgefangen und installiert.
 //!
 //! Drei Wege, wie ein Download bei uns ankommt:
-//! 1. Navigation auf einen erkennbaren Download-Link (beamng.com, *.zip) -> wir laden selbst.
+//! 1. Navigation auf einen Download-Link von beamng.com -> wir laden selbst.
 //! 2. Alles andere, was der Browser als Download behandelt -> Download-Ereignis der WebView.
 //! 3. Links, die einen neuen Tab öffnen wollen -> im selben Fenster öffnen (sonst passiert nichts).
 
@@ -260,7 +260,11 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
                         let res = if success && file.exists() {
                             Ok((file, p.name.clone()))
                         } else {
-                            Err(format!("Download von „{}“ fehlgeschlagen.", p.name))
+                            // Rückfall: Die Seite wurde im Browser schon angezeigt, nur das Speichern
+                            // hat nicht geklappt (z.B. WebKit-Eigenheiten) -> einmal selbst laden.
+                            tmp_dir(&app)
+                                .and_then(|dir| store::http().and_then(|c| store::download_url(&c, &p.url, p.page.as_ref(), &dir)))
+                                .map_err(|e| format!("Download von „{}“ fehlgeschlagen: {e}", p.name))
                         };
                         finish(&app, res, &p.url, p.page, p.mods_folders);
                     });

@@ -12,7 +12,8 @@ use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use url::Url;
 
-pub const USER_AGENT: &str = concat!("BeamNG-Mod-Manager/", env!("CARGO_PKG_VERSION"));
+pub const USER_AGENT: &str =
+    concat!("BeamNG-Mod-Manager/", env!("CARGO_PKG_VERSION"), " (+", env!("CARGO_PKG_REPOSITORY"), ")");
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
@@ -252,17 +253,15 @@ pub fn download_beamng(
     Ok((tmp, urlencoding_decode(&name)))
 }
 
-/// Soll diese Navigation als Mod-Download abgefangen werden?
-/// beamng.com-Downloadlinks und alles, was direkt auf eine .zip zeigt.
+/// Soll diese Navigation als Mod-Download abgefangen und von der App selbst geladen werden?
+/// Nur Download-Links von beamng.com. Alles andere (Modland, Hoster) läuft bewusst über den
+/// Browser, damit deren Seiten (inkl. Werbung) so funktionieren, wie die Betreiber es wollen.
 pub fn is_download_url(url: &Url) -> bool {
-    if !matches!(url.scheme(), "http" | "https") {
+    if !matches!(url.scheme(), "http" | "https") || origin_of(url) != Origin::Beamng {
         return false;
     }
     let path = url.path().to_lowercase();
-    if origin_of(url) == Origin::Beamng && path.starts_with("/resources/") && path.trim_end_matches('/').ends_with("/download") {
-        return true;
-    }
-    path.ends_with(".zip")
+    path.starts_with("/resources/") && path.trim_end_matches('/').ends_with("/download")
 }
 
 /// Dateiname aus `Content-Disposition: attachment; filename="x.zip"` (auch `filename*=UTF-8''x.zip`).
@@ -369,9 +368,10 @@ mod tests {
         let yes = [
             "https://www.beamng.com/resources/6x6-d-series.22055/download?version=64469",
             "https://beamng.com/resources/22055/download",
-            "https://cdn.example.org/files/My%20Mod.ZIP?token=1",
         ];
         let no = [
+            "https://cdn.example.org/files/My%20Mod.ZIP?token=1",
+            "https://modsfire.com/d/abc/mod.zip",
             "https://www.beamng.com/resources/6x6-d-series.22055/",
             "https://www.modland.net/beamng.drive-mods/cars/x.html",
             "https://www.beamng.com/download/",
@@ -383,6 +383,12 @@ mod tests {
         for u in no {
             assert!(!is_download_url(&Url::parse(u).unwrap()), "{u}");
         }
+    }
+
+    #[test]
+    fn user_agent_names_project() {
+        assert!(USER_AGENT.starts_with("BeamNG-Mod-Manager/"));
+        assert!(USER_AGENT.contains("github.com/PcHockerTV/beamng-mod-manager"));
     }
 
     #[test]

@@ -2,6 +2,11 @@
 
 Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + SvelteKit, Oberfläche im Liquid-Glass-Look.
 
+> **Inoffizielles Fan-Projekt.** Nicht mit der BeamNG GmbH oder Modland verbunden und von ihnen weder
+> unterstützt noch geprüft. „BeamNG“ und „BeamNG.drive“ sind Marken der BeamNG GmbH.
+> Die App verteilt keine Mods: Sie lädt nur herunter, was du selbst auf den Seiten anklickst.
+> Rechte an den Mods liegen bei ihren Autoren.
+
 ## Stand
 
 - [x] Schritt 1: Spielerkennung, Mod-Liste (nur lesen), Glas-Oberfläche
@@ -92,3 +97,17 @@ aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solan
 - **Vorschaubilder** kommen aus dem Mod selbst, in dieser Reihenfolge: `mod_info/*/icon.*`,
   `vehicles/<auto>/default.*`, Karten-Previews, Bilder mit „preview“/„thumb“, Konfigurationsbilder.
   Für Mods von beamng.com ohne eigenes Bild wird das Icon der Mod-Seite genommen. Cache: `<App-Cache>/thumbs`.
+
+## Umgang mit den Webseiten
+
+- beamng.com und Modland werden in einem echten Browserfenster angezeigt, inklusive Werbung.
+- Die App lädt nur Download-Links von **beamng.com** selbst herunter. Alles andere (Modland, Datei-Hoster)
+  läuft komplett über den Browser, damit die Seiten so funktionieren, wie ihre Betreiber es wollen.
+- Eigene Abfragen (nur Update-Prüfung auf beamng.com) laufen mit Pause dazwischen und mit der Kennung
+  `BeamNG-Mod-Manager/<version> (+https://github.com/PcHockerTV/beamng-mod-manager)`, damit Betreiber
+  wissen, wer anfragt und wie sie uns erreichen.
+- Es werden keine Logins, Captchas oder Bezahlschranken umgangen und keine Daten gesammelt.
+
+## Lizenz
+
+MIT, siehe [LICENSE](LICENSE).

@@ -3,6 +3,8 @@ name = "beamng-mod-manager"
 version = "0.1.0"
 description = "BeamNG.drive Mod Manager für Linux und Windows"
 authors = ["PcHocker"]
+license = "MIT"
+repository = "https://github.com/PcHockerTV/beamng-mod-manager"
 edition = "2024"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
