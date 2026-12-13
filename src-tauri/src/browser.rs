@@ -2,7 +2,7 @@
 //! einer kleinen Navigationsleiste. Mod-Downloads werden abgefangen und installiert.
 //!
 //! Drei Wege, wie ein Download bei uns ankommt:
-//! 1. Navigation auf einen Download-Link von beamng.com -> wir laden selbst.
+//! 1. Navigation auf einen Download-Link (beamng.com, direkte .zip/.rar/.7z) -> wir laden selbst.
 //! 2. Alles andere, was der Browser als Download behandelt -> Download-Ereignis der WebView.
 //! 3. Links, die einen neuen Tab öffnen wollen -> im selben Fenster öffnen (sonst passiert nichts).
 
@@ -76,6 +76,23 @@ fn toolbar_js() -> String {
     t.style.display = 'block';
     clearTimeout(window.__bmmT);
     window.__bmmT = setTimeout(function () {{ t.style.display = 'none'; }}, ok === undefined ? 60000 : 6000);
+  }};
+  // Neue Tabs/Popups gibt es in diesem Fenster nicht: alles im selben Fenster öffnen.
+  // (Modland & Hoster öffnen Downloads und externe Seiten gern mit target="_blank" oder window.open.)
+  document.addEventListener('click', function (e) {{
+    var a = e.target && e.target.closest ? e.target.closest('a[target]') : null;
+    if (a && a.target !== '_self' && a.target !== '_top' && a.href) a.target = '_self';
+  }}, true);
+  document.addEventListener('submit', function (e) {{
+    if (e.target && e.target.target && e.target.target !== '_self') e.target.target = '_self';
+  }}, true);
+  var _open = window.open;
+  window.open = function (u) {{
+    if (u && u !== 'about:blank') {{ location.href = u; return window; }}
+    // window.open('') und später location setzen: Platzhalter liefern, der ins eigene Fenster umleitet
+    var fake = {{ closed: false, close: function () {{}}, focus: function () {{}}, document: {{ write: function () {{}}, close: function () {{}} }} }};
+    Object.defineProperty(fake, 'location', {{ get: function () {{ return {{ set href(v) {{ location.href = v; }}, assign: function (v) {{ location.href = v; }}, replace: function (v) {{ location.href = v; }} }}; }}, set: function (v) {{ location.href = v; }} }});
+    return fake;
   }};
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount); else mount();
 }})();"#,

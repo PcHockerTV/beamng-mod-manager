@@ -101,8 +101,9 @@ aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solan
 ## Umgang mit den Webseiten
 
 - beamng.com und Modland werden in einem echten Browserfenster angezeigt, inklusive Werbung.
-- Die App lädt nur Download-Links von **beamng.com** selbst herunter. Alles andere (Modland, Datei-Hoster)
-  läuft komplett über den Browser, damit die Seiten so funktionieren, wie ihre Betreiber es wollen.
+- Modland und Datei-Hoster laufen ganz normal im Browser (Seiten, Wartezeiten, Werbung). Erst wenn du dort
+  auf einen direkten Datei-Link (.zip/.rar/.7z) klickst, speichert die App diese Datei selbst, weil der
+  eingebaute Linux-Browser das nicht zuverlässig kann. beamng.com-Downloadlinks lädt sie direkt.
 - Eigene Abfragen (nur Update-Prüfung auf beamng.com) laufen mit Pause dazwischen und mit der Kennung
   `BeamNG-Mod-Manager/<version> (+https://github.com/PcHockerTV/beamng-mod-manager)`, damit Betreiber
   wissen, wer anfragt und wie sie uns erreichen.

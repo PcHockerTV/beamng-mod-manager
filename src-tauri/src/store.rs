@@ -254,14 +254,19 @@ pub fn download_beamng(
 }
 
 /// Soll diese Navigation als Mod-Download abgefangen und von der App selbst geladen werden?
-/// Nur Download-Links von beamng.com. Alles andere (Modland, Hoster) läuft bewusst über den
-/// Browser, damit deren Seiten (inkl. Werbung) so funktionieren, wie die Betreiber es wollen.
+/// - Download-Links von beamng.com
+/// - direkte Datei-Links (.zip/.rar/.7z), die der Nutzer auf einer Seite (Modland, Hoster) angeklickt hat.
+///   Die Seite selbst hat er da schon ganz normal im Browser gesehen, wir speichern nur die Datei,
+///   weil der eingebaute Linux-Browser das selbst nicht zuverlässig kann.
 pub fn is_download_url(url: &Url) -> bool {
-    if !matches!(url.scheme(), "http" | "https") || origin_of(url) != Origin::Beamng {
+    if !matches!(url.scheme(), "http" | "https") {
         return false;
     }
     let path = url.path().to_lowercase();
-    path.starts_with("/resources/") && path.trim_end_matches('/').ends_with("/download")
+    if origin_of(url) == Origin::Beamng {
+        return path.starts_with("/resources/") && path.trim_end_matches('/').ends_with("/download");
+    }
+    [".zip", ".rar", ".7z"].iter().any(|e| path.ends_with(e))
 }
 
 /// Dateiname aus `Content-Disposition: attachment; filename="x.zip"` (auch `filename*=UTF-8''x.zip`).
@@ -368,10 +373,10 @@ mod tests {
         let yes = [
             "https://www.beamng.com/resources/6x6-d-series.22055/download?version=64469",
             "https://beamng.com/resources/22055/download",
+            "https://cdn.example.org/files/My%20Mod.ZIP?token=1",
+            "https://modsfire.com/d/abc/mod.rar",
         ];
         let no = [
-            "https://cdn.example.org/files/My%20Mod.ZIP?token=1",
-            "https://modsfire.com/d/abc/mod.zip",
             "https://www.beamng.com/resources/6x6-d-series.22055/",
             "https://www.modland.net/beamng.drive-mods/cars/x.html",
             "https://www.beamng.com/download/",
