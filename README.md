@@ -7,6 +7,10 @@ Mod Manager für BeamNG.drive. Linux zuerst, Windows auch. Tauri 2 (Rust) + Svel
 > Die App verteilt keine Mods: Sie lädt nur herunter, was du selbst auf den Seiten anklickst.
 > Rechte an den Mods liegen bei ihren Autoren.
 
+AI notice: This project was created with AI assistance. Most of the code and documentation was written by Claude (Anthropic's AI model) under the direction of and reviewed by the maintainer. Please report anything that looks wrong.
+
+Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils von Claude (KI-Modell von Anthropic) geschrieben, im Auftrag und unter Aufsicht des Maintainers. Ja, wirklich. Bitte Fehler melden, statt still zu leiden.
+
 ## Stand
 
 - [x] Schritt 1: Spielerkennung, Mod-Liste (nur lesen), Glas-Oberfläche
