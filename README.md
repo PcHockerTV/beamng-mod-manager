@@ -11,15 +11,38 @@ AI notice: This project was created with AI assistance. Most of the code and doc
 
 Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils von Claude (KI-Modell von Anthropic) geschrieben, im Auftrag und unter Aufsicht des Maintainers. Ja, wirklich. Bitte Fehler melden, statt still zu leiden.
 
-## Stand
+## Screenshots
 
-- [x] Schritt 1: Spielerkennung, Mod-Liste (nur lesen), Glas-Oberfläche
-- [x] Schritt 2: Aktivieren/Deaktivieren, Löschen (Papierkorb), Konflikterkennung, manuelle Ordnerwahl
-- [x] Schritt 3: Installieren über eingebauten Browser (beamng.com oder eigene Adresse), Zip-Datei installieren, Updates für beamng.com-Mods
-- [x] Extra: Backup (Export/Import), Installieren nach Linux/Proton/beide, Mods zwischen Installationen kopieren
-- [x] Extra: Mod-Ordner öffnen, Anzeigenamen (Datei bleibt unverändert), Kachelansicht mit Vorschaubildern
-- [x] Schritt 4: AppImage, .rpm, .deb und Windows-Installer per GitHub Actions
-- [x] Extra: Oberfläche auf Deutsch und Englisch, Lesezeichen im eingebauten Browser
+| Liste | Kacheln mit Vorschaubildern |
+|---|---|
+| ![Mod-Liste](docs/screenshots/liste.jpg) | ![Kachelansicht](docs/screenshots/kacheln.jpg) |
+| **Konflikte** | **Downloads dieser Sitzung** |
+| ![Konflikte](docs/screenshots/konflikte.jpg) | ![Download-Verlauf](docs/screenshots/downloads.jpg) |
+
+<p align="center"><img src="docs/screenshots/website-en.jpg" alt="Andere Website öffnen (englische Oberfläche)" width="70%"><br><em>„Andere Website“ mit Lesezeichen, hier mit englischer Oberfläche</em></p>
+
+<sub>Die Bilder stammen aus dem Demo-Modus, Mods und Pfade sind Beispieldaten.</sub>
+
+## Funktionen
+
+- **Spielerkennung:** findet BeamNG.drive automatisch, nativ unter Linux, über Steam/Proton und unter Windows. Eigene Ordner lassen sich dazu auswählen.
+- **Mods verwalten:** aktivieren und deaktivieren, löschen (Papierkorb), mehrere auf einmal. Gesperrt, solange das Spiel läuft.
+- **Konflikte erkennen:** zeigt Mods, die dieselben Dateien mitbringen.
+- **Mods finden:** beamng.com oder eine eigene Adresse im eingebauten Browser, Downloads landen direkt im Mod-Ordner. Lesezeichen und Download-Verlauf inklusive.
+- **Updates** für Mods von beamng.com, **Zip-Datei installieren** von der Festplatte.
+- **Installationsziel:** Linux nativ, Proton oder beide. Mods lassen sich zwischen Installationen kopieren.
+- **Backup:** alle Mods samt Aktiv-Status exportieren und wieder einspielen.
+- **Anzeigenamen**, **Liste oder Kacheln** mit Vorschaubildern, Oberfläche auf **Deutsch und Englisch**.
+
+## Ziele
+
+Was als Nächstes geplant ist, ohne festes Datum:
+
+- [ ] **Einstellungsseite:** ein eigener Bereich für Einstellungen. Die Sprachauswahl zieht dorthin um, weitere Optionen kommen dazu.
+- [ ] **Mod-Kategorien:** erkennen, ob ein Mod ein Fahrzeug, eine Karte oder etwas anderes ist, und danach filtern und sortieren.
+- [ ] **Fenstergröße merken:** Die App öffnet sich in der Größe, in der sie zuletzt geschlossen wurde.
+
+Ideen und Fehlerberichte gern als Issue.
 
 ## Installieren
 
@@ -38,10 +61,10 @@ Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nich
 - **Eingebauter Browser:** „BeamNG-Repo“ öffnet beamng.com in einem eigenen Fenster, „Andere Website“
   fragt nach einer Adresse oder einem Lesezeichen. Die Leiste im Fenster hat ein Adressfeld und ☆ zum
   Merken von Seiten (`<App-Daten>/bookmarks.json`). Jeder Download wird abgefangen, geprüft (muss eine
-  Zip sein) und landet direkt im Mod-Ordner der links ausgewählten Installation. Zip-in-Zip-Pakete werden ausgepackt.
+  Zip sein) und landet direkt im Mod-Ordner der links ausgewählten Installation. Zip-in-Zip-Pakete werden ausgepackt,
+  Nicht-Zips (.rar, .7z) werden abgelehnt.
 - **Download-Verlauf:** ⬇ in der Browserleiste (und links in der App) zeigt alle Downloads dieser Sitzung mit
   Status und Fehlergrund. Die Liste lebt nur im Speicher und ist nach dem Beenden weg.
-  Nicht-Zips (.rar, .7z) werden abgelehnt.
 - **Herkunft:** Die App merkt sich in `<App-Daten>/installed.json`, woher ein Mod kam.
 - **Updates:** Für Mods von beamng.com wird die Mod-Seite abgefragt (`/resources/<id>/`) und die
   Versions-ID im Download-Link verglichen. Abos aus dem In-Game-Repo (`mods/repo/`) aktualisiert das
