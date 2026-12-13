@@ -59,8 +59,10 @@ jobs:
             echo "$NOTES"
             echo ""
             echo "---"
-            echo "**Linux:** \`.AppImage\` (überall: \`chmod +x\`, starten), \`.rpm\` für Fedora, \`.deb\` für Debian/Ubuntu."
-            echo "**Windows:** die \`-setup.exe\` ausführen."
+            echo "**Linux:** \`.AppImage\` (runs everywhere: \`chmod +x\`, then start it), \`.rpm\` for Fedora, \`.deb\` for Debian/Ubuntu."
+            echo "**Windows:** run the \`-setup.exe\`."
+            echo ""
+            echo "German changelog / Deutscher Changelog: [CHANGELOG.de.md](https://github.com/PcHockerTV/beamng-mod-manager/blob/main/CHANGELOG.de.md)"
             echo "__EOF__"
           } >> "$GITHUB_OUTPUT"
 

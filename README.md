@@ -50,7 +50,7 @@ Ready-made packages are under **Releases**:
 - **Linux:** `.AppImage` (runs everywhere: `chmod +x` and start it), `.rpm` for Fedora, `.deb` for Debian/Ubuntu
 - **Windows:** `…-setup.exe`
 
-What changed in which version is in the [CHANGELOG](CHANGELOG.md) (German).
+What changed in which version is in the [CHANGELOG](CHANGELOG.md).
 
 **Conflicts:** two mods that ship the same file (case-insensitive). Files in a mod's root folder
 (`info.json`, readmes), `mod_info/`, documentation and preview images do not count.

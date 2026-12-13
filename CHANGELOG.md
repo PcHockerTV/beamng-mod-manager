@@ -1,63 +1,66 @@
 # Changelog
 
-Alle nennenswerten Änderungen am BeamNG Mod Manager. Neueste Version oben.
-Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
+**English** | [Deutsch](CHANGELOG.de.md)
 
-## [Unveröffentlicht]
+All notable changes to BeamNG Mod Manager. Newest version first.
+Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [Unreleased]
 
 ## [0.2.1] – 2026-12-13
 
-### Behoben
-- Windows: „BeamNG-Repo“ und „Andere Website“ öffneten ein weißes, eingefrorenes Fenster, das auch die App lahmlegte. Das Browserfenster wird jetzt so erstellt, dass es den Hauptthread nicht mehr blockiert.
+### Fixed
+- Windows: "BeamNG repository" and "Other website" opened a white, frozen window that also locked up the app. The browser window is now created without blocking the main thread.
 
 ## [0.2.0] – 2026-12-13
 
-### Neu
-- **Englische Oberfläche:** Die App spricht Deutsch oder Englisch. Standard ist die Systemsprache, umstellen lässt sich das unten links unter „Sprache“.
-- **Andere Website:** Statt eines festen zweiten Shops öffnet „Andere Website“ eine beliebige Adresse im eingebauten Browser. Downloads landen wie gewohnt direkt im Mod-Ordner.
-- **Lesezeichen:** Seiten lassen sich im Browserfenster mit ☆ oder im Dialog „Andere Website“ merken und von dort wieder öffnen.
-- **Adressfeld** in der Leiste des Browserfensters.
-- **Download-Verlauf:** Unter ⬇ in der Browserleiste und links in der App steht, was in dieser Sitzung heruntergeladen wurde, was noch lädt und was fehlgeschlagen ist (mit Grund). Bei einem neuen Fehler klappt die Liste im Browserfenster von selbst auf.
+### Added
+- **English UI:** the app speaks English or German. It follows the system language by default and can be switched at the bottom left under "Language".
+- **Other website:** instead of a fixed second store, "Other website" opens any address in the built-in browser. Downloads go straight into the mods folder as usual.
+- **Bookmarks:** save pages with ☆ in the browser window or in the "Other website" dialog and open them from there.
+- **Address field** in the browser window's bar.
+- **Download history:** ⬇ in the browser bar and a box on the left in the app show what was downloaded in this session, what is still loading and what failed (with the reason). On a new error the list in the browser window opens by itself.
 
-### Geändert
-- Die feste Verknüpfung zu einer Mod-Seite eines Drittanbieters ist entfernt. Bereits installierte Mods von dort bleiben erhalten und laufen jetzt unter „Web“.
+### Changed
+- The fixed link to a third-party mod site has been removed. Mods already installed from there stay and are now listed as "Web".
 
-### Behoben
-- Im ⋯-Menü taten „Im Ordner zeigen“, „In andere Installation kopieren“ und „Löschen“ nichts. Das Menü hatte den Mod schon vergessen, bevor die Aktion lief.
-- „Im Ordner zeigen“ öffnet den Ordner des Mods und markiert die Datei (z. B. in Dolphin). Kann der Dateimanager das nicht, geht stattdessen einfach der Ordner auf.
+### Fixed
+- In the ⋯ menu, "Show in folder", "Copy to other installation" and "Delete" did nothing. The menu had forgotten the mod before the action ran.
+- "Show in folder" opens the mod's folder and highlights the file (e.g. in Dolphin). If the file manager can't do that, it simply opens the folder.
 
 ## [0.1.1] – 2026-12-13
 
-### Behoben
-- Downloads von anderen Seiten und Datei-Hostern funktionieren wieder: Direkte Datei-Links (.zip, .rar, .7z) speichert die App selbst, weil der eingebaute Linux-Browser das nicht zuverlässig kann.
-- Links, die einen neuen Tab oder ein Popup öffnen wollen (externe Seiten, Hoster), öffnen sich jetzt im selben Fenster.
+### Fixed
+- Downloads from other sites and file hosters work again: the app saves direct file links (.zip, .rar, .7z) itself, because the built-in Linux browser can't do that reliably.
+- Links that want to open a new tab or popup (external sites, hosters) now open in the same window.
 
-### Geändert
-- Hinweis „Inoffizielles Fan-Projekt“ in App und README.
-- Web-Abfragen melden sich mit Name, Version und Repo-Link.
-- MIT-Lizenz hinzugefügt.
+### Changed
+- "Unofficial fan project" notice in the app and README.
+- Web requests identify themselves with name, version and repository link.
+- Added the MIT license.
 
 ## [0.1.0] – 2026-12-13
 
-Erste Version.
+First version.
 
-### Neu
-- **Spielerkennung:** findet BeamNG.drive automatisch, nativ unter Linux, über Steam/Proton (alle Steam-Bibliotheken, auch Flatpak- und Snap-Steam) und unter Windows. Eigene Ordner lassen sich zusätzlich auswählen.
-- **Mods verwalten:** aktivieren und deaktivieren (über BeamNGs `db.json`, mit Backup), löschen in den Papierkorb, Sperre solange das Spiel läuft.
-- **Mehrfachauswahl:** mehrere Mods gemeinsam aktivieren, deaktivieren oder löschen.
-- **Konflikterkennung:** zeigt Mods, die dieselben Dateien mitbringen. Readmes, Lizenzen, Vorschaubilder und Betriebssystem-Dateien werden ignoriert.
-- **Mods finden:** beamng.com und weitere Seiten im eingebauten Browserfenster mit Navigationsleiste. Downloads landen automatisch im Mod-Ordner, Zip-in-Zip-Pakete werden ausgepackt.
-- **Installationsziel:** Linux nativ, Proton oder beide gleichzeitig. Mods lassen sich zwischen Installationen kopieren.
-- **Zip-Datei installieren** von der Festplatte.
-- **Updates:** prüft Mods von beamng.com auf neue Versionen und aktualisiert sie mit einem Klick.
-- **Backup:** alle Mods samt Aktiv-Status, Herkunft und Anzeigenamen exportieren und wieder einspielen.
-- **Umbenennen:** eigener Anzeigename pro Mod, die Datei bleibt unverändert (Updates funktionieren weiter).
-- **Ansichten:** Liste oder Kacheln mit Vorschaubildern aus den Mods.
-- **Mod-Ordner öffnen** und einzelne Mods im Dateimanager zeigen.
-- Oberfläche im Liquid-Glass-Look, eigenes App-Icon.
-- Installer: AppImage, .rpm, .deb (Linux) und Setup/MSI (Windows), gebaut per GitHub Actions.
+### Added
+- **Game detection:** finds BeamNG.drive automatically, native on Linux, via Steam/Proton (all Steam libraries, including Flatpak and Snap Steam) and on Windows. Additional folders can be added manually.
+- **Manage mods:** enable and disable (via BeamNG's `db.json`, with a backup), delete to the trash, locked while the game is running.
+- **Multi-select:** enable, disable or delete several mods at once.
+- **Conflict detection:** shows mods that ship the same files. Readmes, licenses, preview images and OS files are ignored.
+- **Find mods:** beamng.com and other sites in the built-in browser window with a navigation bar. Downloads go straight into the mods folder, zip-in-zip packages are unpacked.
+- **Install target:** Linux native, Proton or both at once. Mods can be copied between installations.
+- **Install a zip file** from disk.
+- **Updates:** checks mods from beamng.com for new versions and updates them with one click.
+- **Backup:** export all mods with their enabled state, source and display names, and restore them.
+- **Rename:** custom display name per mod, the file stays unchanged (updates keep working).
+- **Views:** list or tiles with preview images taken from the mods.
+- **Open the mods folder** and show single mods in the file manager.
+- "Liquid glass" UI, custom app icon.
+- Installers: AppImage, .rpm, .deb (Linux) and setup/MSI (Windows), built with GitHub Actions.
 
-[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.2...HEAD
-[0.1.2]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.1...v0.1.2
+[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.0...v0.2.1
+[0.2.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/PcHockerTV/beamng-mod-manager/releases/tag/v0.1.0
