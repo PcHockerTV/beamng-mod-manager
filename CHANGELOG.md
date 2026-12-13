@@ -5,6 +5,12 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+## [0.1.2] – 2026-12-13
+
+### Behoben
+- Im ⋯-Menü taten „Im Ordner zeigen“, „In andere Installation kopieren“ und „Löschen“ nichts. Das Menü hatte den Mod schon vergessen, bevor die Aktion lief.
+- „Im Ordner zeigen“ öffnet unter Linux jetzt zuverlässig den Ordner des Mods im Dateimanager (ohne Markierung der Datei, die klappte nicht mit jedem Dateimanager).
+
 ## [0.1.1] – 2026-12-13
 
 ### Behoben
@@ -36,6 +42,7 @@ Erste Version.
 - Oberfläche im Liquid-Glass-Look, eigenes App-Icon.
 - Installer: AppImage, .rpm, .deb (Linux) und Setup/MSI (Windows), gebaut per GitHub Actions.
 
-[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.1...HEAD
+[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.2...HEAD
+[0.1.2]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.1...v0.1.2
 [0.1.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/PcHockerTV/beamng-mod-manager/releases/tag/v0.1.0
