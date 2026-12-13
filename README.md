@@ -22,24 +22,6 @@ Fertige Pakete gibt's unter **Releases**:
 - **Linux:** `.AppImage` (läuft überall: `chmod +x` und starten), `.rpm` für Fedora, `.deb` für Debian/Ubuntu
 - **Windows:** `…-setup.exe`
 
-## Neue Version veröffentlichen
-
-Version in `package.json`, `src-tauri/Cargo.toml` und `src-tauri/tauri.conf.json` hochzählen, committen,
-dann `git tag v0.2.0 && git push --tags`. GitHub baut die Installer und hängt sie an ein Release.
-
-## Entwickeln
-
-Voraussetzungen: Rust, Node 20+, unter Linux die [Tauri-Systempakete](https://v2.tauri.app/start/prerequisites/)
-(Debian/Ubuntu: `libwebkit2gtk-4.1-dev libgtk-3-dev librsvg2-dev libssl-dev`).
-
-```sh
-npm install
-npm run tauri dev        # App starten
-cd src-tauri && cargo test
-```
-
-`npm run dev` allein zeigt die Oberfläche im Browser mit Beispieldaten.
-
 ## Recherche-Notizen
 
 **User-Ordner (dort liegt `mods/`):**
