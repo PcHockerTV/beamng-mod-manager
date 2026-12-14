@@ -8,9 +8,11 @@
     openFolder, revealMod, getAliases, setAlias, getThumbs, beamngIcon,
     getBookmarks, addBookmark, removeBookmark, onBookmarksChanged, setLanguage, type Bookmark,
     getDownloads, clearDownloads, onDownloadsChanged, type DownloadEntry,
+    getProfiles, switchProfile, createProfile, renameProfile, deleteProfile, assignProfile, relPath, type InstallProfiles, type Profile,
+    findProblems, getIgnored, setIgnored, type Problem,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
-  import { t, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
+  import { t, hasKey, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
 
   const CUSTOM_KEY = "customFolders";
 
@@ -46,6 +48,121 @@
   let webUrl = $state("");
   let bookmarks = $state<Bookmark[]>([]);
   let downloads = $state<DownloadEntry[]>([]);
+  // ---- Profile ----
+  let profiles = $state<InstallProfiles | null>(null);
+  let showProfiles = $state(false);
+  let profileFor = $state<ModInfo | null>(null);
+  let profileBusy = $state(false);
+  let newName = $state("");
+  let newCopy = $state(false);
+  let newSwitch = $state(true);
+  let renamingProfile = $state<string | null>(null);
+  let profileRename = $state("");
+  let deletingProfile = $state<Profile | null>(null);
+  let activeProfile = $derived(profiles?.profiles.find((p) => p.id === profiles?.active) ?? null);
+
+  function profileName(p: Profile) {
+    return p.name || t("mainProfile");
+  }
+  async function loadProfiles() {
+    if (!selected) return;
+    const folder = selected.modsFolder;
+    try {
+      const p = await getProfiles(folder);
+      if (selected?.modsFolder === folder) profiles = p;
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
+  async function profileOp(fn: (folder: string) => Promise<InstallProfiles>, reload = false) {
+    if (!selected || profileBusy) return false;
+    profileBusy = true;
+    try {
+      profiles = await fn(selected.modsFolder);
+      if (reload) await refresh();
+      return true;
+    } catch (e) {
+      showToast(String(e));
+      return false;
+    } finally {
+      profileBusy = false;
+    }
+  }
+  async function doSwitchProfile(id: string) {
+    if (await profileOp((f) => switchProfile(f, id), true)) {
+      const p = profiles?.profiles.find((x) => x.id === id);
+      if (p) showToast(t("profileSwitched", { name: profileName(p) }));
+    }
+  }
+  async function doCreateProfile() {
+    const name = newName.trim();
+    if (!name) return;
+    if (await profileOp((f) => createProfile(f, name, newCopy, newSwitch), newSwitch)) {
+      newName = "";
+      if (newSwitch) showToast(t("profileSwitched", { name }));
+    }
+  }
+  async function doRenameProfile(p: Profile) {
+    const name = profileRename.trim();
+    renamingProfile = null;
+    if (name && name !== p.name) await profileOp((f) => renameProfile(f, p.id, name));
+  }
+  function exclusiveCount(p: Profile) {
+    return p.mods.filter((r) => !profiles?.profiles.some((o) => o.id !== p.id && o.mods.includes(r))).length;
+  }
+  async function doDeleteProfile() {
+    const p = deletingProfile;
+    deletingProfile = null;
+    if (!p || !selected || profileBusy) return;
+    profileBusy = true;
+    try {
+      const n = await deleteProfile(selected.modsFolder, p.id);
+      showToast(t("profileDeleted", { n }));
+      profiles = await getProfiles(selected.modsFolder);
+    } catch (e) {
+      showToast(String(e));
+    } finally {
+      profileBusy = false;
+    }
+  }
+  function modRel(m: ModInfo) {
+    return selected ? relPath(selected.modsFolder, m.path) : null;
+  }
+  async function toggleMembership(m: ModInfo, p: Profile, member: boolean) {
+    const parked = p.id === profiles?.active && !member;
+    if (await profileOp((f) => assignProfile(f, m.path, p.id, member), parked)) {
+      if (parked) profileFor = null;
+    }
+  }
+
+  // ---- Probleme und Ignorieren ----
+  let problems = $state<Problem[]>([]);
+  let ignored = $state<string[]>([]);
+  let showIgnored = $state(false);
+  const conflictKey = (c: Conflict) => "conflict:" + [c.modA, c.modB].sort().join("|");
+  let shownConflicts = $derived(conflicts.filter((c) => showIgnored || !ignored.includes(conflictKey(c))));
+  let shownProblems = $derived(problems.filter((p) => showIgnored || !ignored.includes(p.key)));
+  let openConflicts = $derived(conflicts.filter((c) => !ignored.includes(conflictKey(c))));
+  let openProblems = $derived(problems.filter((p) => !ignored.includes(p.key)));
+  let ignoredCount = $derived(conflicts.length + problems.length - openConflicts.length - openProblems.length);
+  let issueCount = $derived(openConflicts.length + openProblems.length);
+  let problemFiles = $derived(new Set(openProblems.map((p) => p.fileName)));
+  function problemText(p: Problem) {
+    const key = "prob_" + p.kind;
+    return hasKey(key) ? t(key, { items: p.items.join(", ") }) : p.kind;
+  }
+  function problemTitle(p: Problem) {
+    const m = mods.find((x) => x.fileName === p.fileName);
+    return m ? displayName(m) : p.modName;
+  }
+  async function toggleIgnore(key: string, ig: boolean) {
+    if (!selected) return;
+    try {
+      ignored = await setIgnored(selected.modsFolder, key, ig);
+    } catch (e) {
+      showToast(String(e));
+    }
+  }
   let showDownloads = $state(false);
   let dlRunning = $derived(downloads.filter((d) => d.status === "running").length);
   let dlErrors = $derived(downloads.filter((d) => d.status === "error").length);
@@ -167,7 +284,7 @@
       .sort((a, b) => displayName(a).localeCompare(displayName(b), lang())),
   );
   let activeCount = $derived(mods.filter((m) => m.active !== false).length);
-  let conflictNames = $derived(new Set(conflicts.flatMap((c) => [c.modA, c.modB])));
+  let conflictNames = $derived(new Set(conflicts.filter((c) => !ignored.includes(conflictKey(c))).flatMap((c) => [c.modA, c.modB])));
 
   function size(b: number) {
     if (b >= 1e9) return (b / 1e9).toFixed(1) + " GB";
@@ -189,6 +306,8 @@
       mods = [];
     }
     const folder = selected.modsFolder;
+    loadProfiles();
+    getIgnored(folder).then((i) => selected?.modsFolder === folder && (ignored = i)).catch(() => {});
     getThumbs(folder)
       .then((t) => selected?.modsFolder === folder && ((thumbs = t), (brokenImg = {})))
       .catch(() => {});
@@ -200,8 +319,8 @@
     const folder = selected.modsFolder;
     checkingConflicts = true;
     try {
-      const c = await findConflicts(folder);
-      if (selected?.modsFolder === folder) conflicts = c;
+      const [c, p] = await Promise.all([findConflicts(folder), findProblems(folder)]);
+      if (selected?.modsFolder === folder) [conflicts, problems] = [c, p];
     } catch (e) {
       showToast(String(e));
     } finally {
@@ -213,6 +332,8 @@
     if (targets.length <= 1) targets = [gi.modsFolder];
     selected = gi;
     conflicts = [];
+    problems = [];
+    profiles = null;
     updates = {};
     await refresh();
   }
@@ -475,6 +596,19 @@
       <button class="ghost" onclick={addFolder}>{t("addFolder")}</button>
     {/if}
 
+    {#if selected && profiles}
+      <p class="section spaced">{t("profile")}</p>
+      <div class="profile-row">
+        <select class="profile-select" value={profiles.active} disabled={running || profileBusy}
+          onchange={(e) => doSwitchProfile((e.currentTarget as HTMLSelectElement).value)}>
+          {#each profiles.profiles as p (p.id)}
+            <option value={p.id}>{profileName(p)} ({p.mods.length})</option>
+          {/each}
+        </select>
+        <button class="ghost icon" title={t("manageProfiles")} onclick={() => (showProfiles = true)}>⚙</button>
+      </div>
+    {/if}
+
     <p class="section spaced">{t("findMods")}</p>
     {#if installs.length > 1}
       <div class="targets">
@@ -497,7 +631,7 @@
       <button class="store-btn dl-btn" class:bad={dlErrors} onclick={() => (showDownloads = true)}>
         <span class="kind">⬇ {t("downloads")}</span>
         <span class="path">
-          {t("dlSummary", { n: downloads.length })}{#if dlRunning} · {t("dlRunning", { n: dlRunning })}{/if}{#if dlErrors} · <b>{t("dlErrors", { n: dlErrors })}</b>{/if}
+          {t("dlSummary", { n: downloads.length })}{#if dlRunning}{" · "}{t("dlRunning", { n: dlRunning })}{/if}{#if dlErrors}{" · "}<b>{t("dlErrors", { n: dlErrors })}</b>{/if}
         </span>
       </button>
     {/if}
@@ -519,7 +653,7 @@
     <header>
       <div class="title">
         <h2>Mods</h2>
-        <p class="muted">{t("countLine", { n: mods.length, a: activeCount })}</p>
+        <p class="muted">{t("countLine", { n: mods.length, a: activeCount })}{#if profiles && profiles.profiles.length > 1 && activeProfile}{" · "}{t("profileLine", { name: profileName(activeProfile) })}{/if}</p>
         {#if selected}<p class="fullpath" title={selected.modsFolder}><bdi>{selected.modsFolder}</bdi></p>{/if}
       </div>
       <div class="actions">
@@ -548,8 +682,8 @@
     <nav class="tabs">
       <button class:on={tab === "mods"} onclick={() => (tab = "mods")}>{t("allMods")}</button>
       <button class:on={tab === "conflicts"} onclick={() => (tab = "conflicts")}>
-        {t("conflicts")}
-        {#if checkingConflicts}<span class="count">…</span>{:else if conflicts.length}<span class="count bad">{conflicts.length}</span>{/if}
+        {t("conflictsProblems")}
+        {#if checkingConflicts}<span class="count">…</span>{:else if issueCount}<span class="count bad">{issueCount}</span>{/if}
       </button>
     </nav>
 
@@ -581,6 +715,9 @@
         {:else}
           <span class="name" ondblclick={() => startRename(m)} role="textbox" tabindex="-1" title={t("renameHint")}>
             <span class="ellipsis">{displayName(m)}</span>
+            {#if problemFiles.has(m.fileName)}
+              <button class="conflict-tag problem" onclick={() => (tab = "conflicts")} title={problems.filter((p) => p.fileName === m.fileName).map(problemText).join("\n")}>{t("problemTag")}</button>
+            {/if}
             {#if conflictNames.has(m.name)}
               <button class="conflict-tag" onclick={() => (tab = "conflicts")} title={t("conflictWith")}>{t("conflictTag")}</button>
             {/if}
@@ -664,22 +801,44 @@
       <div class="list">
         {#if checkingConflicts}
           <p class="empty muted">{t("scanning")}</p>
-        {:else if conflicts.length === 0}
-          <p class="empty muted">{t("noConflicts")}</p>
+        {:else if issueCount === 0 && !showIgnored}
+          <p class="empty muted">{t("noIssues")}</p>
         {:else}
-          <p class="muted hint">{t("conflictHint")}</p>
-          {#each conflicts as c}
-            <details class="row conflict">
-              <summary>
-                <span class="name">{c.modA} <span class="vs">↔</span> {c.modB}</span>
-                <span class="count bad">{c.fileCount === 1 ? t("oneFile") : t("nFiles", { n: c.fileCount })}</span>
-              </summary>
-              <ul class="files">
-                {#each c.files as f}<li>{f}</li>{/each}
-                {#if c.fileCount > c.files.length}<li class="muted">{t("andMore", { n: c.fileCount - c.files.length })}</li>{/if}
-              </ul>
-            </details>
-          {/each}
+          {#if shownProblems.length}
+            <p class="section issues-head">{t("problemsHeading")}</p>
+            {#each shownProblems as p (p.key)}
+              {@const ig = ignored.includes(p.key)}
+              <div class="row problem-row" class:ignored={ig}>
+                <span class="ic">⚠</span>
+                <span class="txt">
+                  <span class="name">{problemTitle(p)}</span>
+                  <span class="msg">{problemText(p)}</span>
+                </span>
+                <button class="ghost small-btn" onclick={() => toggleIgnore(p.key, !ig)}>{ig ? t("unignore") : t("ignore")}</button>
+              </div>
+            {/each}
+          {/if}
+          {#if shownConflicts.length}
+            <p class="section issues-head">{t("conflictsHeading")}</p>
+            <p class="muted hint">{t("conflictHint")}</p>
+            {#each shownConflicts as c (conflictKey(c))}
+              {@const ig = ignored.includes(conflictKey(c))}
+              <details class="row conflict" class:ignored={ig}>
+                <summary>
+                  <span class="name">{c.modA} <span class="vs">↔</span> {c.modB}</span>
+                  <span class="count bad">{c.fileCount === 1 ? t("oneFile") : t("nFiles", { n: c.fileCount })}</span>
+                  <button class="ghost small-btn" onclick={(e) => (e.preventDefault(), toggleIgnore(conflictKey(c), !ig))}>{ig ? t("unignore") : t("ignore")}</button>
+                </summary>
+                <ul class="files">
+                  {#each c.files as f}<li>{f}</li>{/each}
+                  {#if c.fileCount > c.files.length}<li class="muted">{t("andMore", { n: c.fileCount - c.files.length })}</li>{/if}
+                </ul>
+              </details>
+            {/each}
+          {/if}
+        {/if}
+        {#if !checkingConflicts && ignoredCount}
+          <button class="ghost show-ignored" onclick={() => (showIgnored = !showIgnored)}>{showIgnored ? t("hideIgnored") : t("showIgnored", { n: ignoredCount })}</button>
         {/if}
       </div>
     {/if}
@@ -708,6 +867,9 @@
     {/if}
     {#if installs.length > 1}
       <button role="menuitem" onclick={() => menuAction((mod) => (copySource = mod))}>{t("copyTo")}</button>
+    {/if}
+    {#if profiles && modRel(m)}
+      <button role="menuitem" onclick={() => menuAction((mod) => (profileFor = mod))}>{t("inProfiles")}</button>
     {/if}
     <button role="menuitem" onclick={() => menuAction((mod) => { selecting = true; picked.add(mod.path); })}>{t("select")}</button>
     <button role="menuitem" class="danger-item" disabled={running} onclick={() => menuAction((mod) => (confirmDelete = [mod]))}>{t("delete")}</button>
@@ -828,6 +990,78 @@
         <button class="ghost" disabled={!downloads.some((d) => d.status !== "running")} onclick={() => clearDownloads().then(loadDownloads)}>{t("clearList")}</button>
         <button class="primary" onclick={() => (showDownloads = false)}>{t("close")}</button>
       </div>
+    </div>
+  </div>
+{/if}
+
+{#if showProfiles && profiles}
+  <div class="modal-bg" role="presentation" onclick={() => !profileBusy && (showProfiles = false)}>
+    <div class="glass modal wide" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !profileBusy && (showProfiles = false)}>
+      <h3>{t("profilesTitle")}{#if selected}{" · "}{label(selected)}{/if}</h3>
+      <p class="muted small">{t("profilesHint")}</p>
+      <div class="choice">
+        {#each profiles.profiles as p (p.id)}
+          {@const isActive = p.id === profiles.active}
+          <div class="prof" class:on={isActive}>
+            {#if renamingProfile === p.id}
+              <!-- svelte-ignore a11y_autofocus -->
+              <input class="rename" bind:value={profileRename} autofocus
+                onkeydown={(e) => { if (e.key === "Enter") doRenameProfile(p); if (e.key === "Escape") renamingProfile = null; }}
+                onblur={() => doRenameProfile(p)} />
+            {:else}
+              <span class="pname">{profileName(p)}{#if isActive} <span class="badge on-badge">{t("active")}</span>{/if}</span>
+            {/if}
+            <span class="muted small">{t("nMods", { n: p.mods.length })}</span>
+            <span class="spacer"></span>
+            {#if !isActive}<button class="ghost small-btn" disabled={running || profileBusy} onclick={() => doSwitchProfile(p.id)}>{t("switchTo")}</button>{/if}
+            <button class="ghost small-btn" disabled={profileBusy} onclick={() => ((renamingProfile = p.id), (profileRename = profileName(p)))}>{t("rename")}</button>
+            {#if !isActive && p.id !== "main"}<button class="ghost small-btn danger-text" disabled={profileBusy} onclick={() => (deletingProfile = p)}>{t("delete")}</button>{/if}
+          </div>
+        {/each}
+      </div>
+      {#if deletingProfile}
+        {@const n = exclusiveCount(deletingProfile)}
+        <div class="confirm-box">
+          <strong>{t("deleteProfileQ", { name: profileName(deletingProfile) })}</strong>
+          <p class="muted small">{n ? t("deleteProfileHint", { n }) : t("deleteProfileHintNone")}</p>
+          <div class="modal-actions">
+            <button class="ghost" onclick={() => (deletingProfile = null)}>{t("cancel")}</button>
+            <button class="danger" onclick={doDeleteProfile}>{t("delete")}</button>
+          </div>
+        </div>
+      {/if}
+      <p class="section spaced">{t("newProfile")}</p>
+      <form class="new-prof" onsubmit={(e) => (e.preventDefault(), doCreateProfile())}>
+        <input class="search url" placeholder={t("profileName")} bind:value={newName} />
+        <label class="check"><input type="radio" name="start" checked={!newCopy} onchange={() => (newCopy = false)} /> {t("startEmpty")}</label>
+        <label class="check"><input type="radio" name="start" checked={newCopy} onchange={() => (newCopy = true)} /> {t("startCopy")}</label>
+        <label class="check"><input type="checkbox" bind:checked={newSwitch} /> {t("switchNow")}</label>
+      </form>
+      <div class="modal-actions">
+        <button class="ghost" disabled={profileBusy} onclick={() => (showProfiles = false)}>{t("close")}</button>
+        <button class="primary" disabled={!newName.trim() || profileBusy || (newSwitch && running)} onclick={doCreateProfile}>{t("create")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if profileFor && profiles}
+  {@const rel = modRel(profileFor)}
+  <div class="modal-bg" role="presentation" onclick={() => (profileFor = null)}>
+    <div class="glass modal" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (profileFor = null)}>
+      <h3>{t("modProfilesTitle", { name: displayName(profileFor) })}</h3>
+      <p class="muted small">{t("modProfilesHint")}</p>
+      <div class="choice">
+        {#each profiles.profiles as p (p.id)}
+          {@const member = p.id === profiles.active || (rel !== null && p.mods.includes(rel))}
+          <label class="check prof-check">
+            <input type="checkbox" checked={member} disabled={profileBusy || (p.id === profiles.active && running)}
+              onchange={(e) => profileFor && toggleMembership(profileFor, p, (e.currentTarget as HTMLInputElement).checked)} />
+            {profileName(p)}{#if p.id === profiles.active} <span class="badge on-badge">{t("active")}</span>{/if}
+          </label>
+        {/each}
+      </div>
+      <div class="modal-actions"><button class="primary" onclick={() => (profileFor = null)}>{t("close")}</button></div>
     </div>
   </div>
 {/if}
@@ -980,6 +1214,31 @@
   .tile-body .name { flex-wrap: wrap; }
   .tile-foot { display: flex; align-items: center; gap: 10px; }
   .tile-foot .size { margin-left: auto; }
+  .profile-row { display: flex; gap: 6px; align-items: center; margin: 8px 0 0; }
+  .profile-select { flex: 1; min-width: 0; background: rgba(255, 255, 255, 0.08); border: 1px solid var(--edge); border-radius: 12px; padding: 9px 12px; color: inherit; font: inherit; outline: none; cursor: pointer; }
+  .profile-select option { background: #1c2140; color: #f4f6fb; }
+  .modal.wide { width: min(560px, 92vw); max-height: 88vh; overflow: auto; }
+  .prof { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); }
+  .prof.on { border-color: rgba(78, 230, 165, 0.5); }
+  .prof .pname { font-weight: 600; }
+  .prof .rename { flex: 1; }
+  .spacer { flex: 1; }
+  .small-btn { padding: 4px 10px; font-size: 0.8rem; }
+  .danger-text { color: #ffb3a8; }
+  .on-badge { background: rgba(78, 230, 165, 0.3); margin-left: 6px; font-size: 0.7rem; }
+  .confirm-box { margin-top: 12px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255, 138, 122, 0.5); background: rgba(255, 138, 122, 0.08); }
+  .confirm-box .modal-actions { margin-top: 8px; }
+  .new-prof { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+  .prof-check { padding: 8px 4px; }
+  .issues-head { margin: 10px 6px 8px; }
+  .problem-row { display: flex; align-items: flex-start; gap: 12px; }
+  .problem-row .ic { color: #ffd76a; flex: none; }
+  .problem-row .txt { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; }
+  .problem-row .msg { font-size: 0.82rem; color: var(--muted); line-height: 1.4; }
+  .row.ignored { opacity: 0.5; }
+  .conflict summary .small-btn { margin-left: 8px; }
+  .show-ignored { margin: 12px auto 4px; display: block; }
+  .conflict-tag.problem { background: rgba(255, 215, 106, 0.25); color: #ffe6a3; }
   .dl-btn.bad { border-color: rgba(255, 138, 122, 0.6); }
   .dl-btn b { color: #ffb3a8; font-weight: 600; }
   .dl-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; }

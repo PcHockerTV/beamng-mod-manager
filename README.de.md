@@ -27,7 +27,8 @@ Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils
 
 - **Spielerkennung:** findet BeamNG.drive automatisch, nativ unter Linux, über Steam/Proton und unter Windows. Eigene Ordner lassen sich dazu auswählen.
 - **Mods verwalten:** aktivieren und deaktivieren, löschen (Papierkorb), mehrere auf einmal. Gesperrt, solange das Spiel läuft.
-- **Konflikte erkennen:** zeigt Mods, die dieselben Dateien mitbringen.
+- **Konflikte & Probleme:** zeigt Mods, die dieselben Dateien mitbringen, und erkennt typische Fehler (kaputte Zips, falsche Ordnerstruktur, unvollständige Autos oder Karten). Was in Ordnung ist, lässt sich ignorieren.
+- **Profile:** mehrere Mod-Zusammenstellungen pro Installation, z. B. ein Testprofil. Beim Wechseln wird nur verschoben, nichts kopiert.
 - **Mods finden:** beamng.com oder eine eigene Adresse im eingebauten Browser, Downloads landen direkt im Mod-Ordner. Lesezeichen und Download-Verlauf inklusive.
 - **Updates** für Mods von beamng.com, **Zip-Datei installieren** von der Festplatte.
 - **Installationsziel:** Linux nativ, Proton oder beide. Mods lassen sich zwischen Installationen kopieren.
@@ -70,6 +71,24 @@ Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nich
 - **Updates:** Für Mods von beamng.com wird die Mod-Seite abgefragt (`/resources/<id>/`) und die
   Versions-ID im Download-Link verglichen. Abos aus dem In-Game-Repo (`mods/repo/`) aktualisiert das
   Spiel selbst. Für andere Seiten gibt es keine verlässliche Versionsangabe, dort hilft „Seite öffnen“.
+
+## Profile
+
+Jede Installation hat ein Hauptprofil und beliebig viele weitere (Seitenleiste: „Profil“, ⚙ zum Verwalten).
+In `mods/` liegen nur die Mods des aktiven Profils. Die anderen parkt die App in `BeamNG.drive/bmm-profiles/<User-Ordner>/`,
+also neben dem User-Ordner und damit auf demselben Laufwerk, Wechseln ist nur Verschieben. Ein Mod kann zu mehreren
+Profilen gehören („⋯“ → „Profile …“), jedes Profil merkt sich, welche Mods aktiviert waren. Neue Mods landen immer im
+aktiven Profil. Abos aus dem In-Game-Repo (`mods/repo/`) verwaltet das Spiel, die bleiben in jedem Profil.
+Wird ein Profil gelöscht, landen Mods, die nur dort waren, im Papierkorb. Backups sichern das aktive Profil.
+
+## Problem-Erkennung
+
+Neben Konflikten zeigt der Tab „Konflikte & Probleme“ typische Fehler, nur anhand der Dateien erkannt:
+kaputte Zips, Zip in der Zip, eine Ordnerebene zu viel (`meinmod/vehicles/…`), Mods ohne ladbaren Inhalt,
+neue Fahrzeuge (mit Hauptteil) ohne `info.json` oder ohne Konfiguration (`.pc`), Karten mit Gelände, aber ohne
+`main.level.json`/`.mis` oder ohne `info.json`, `.rar`/`.7z`-Dateien und verirrte Ordner in `mods/`. Teile und
+Konfigurationspakete für vorhandene Autos und Erweiterungen vorhandener Karten zählen nicht als Problem.
+Konflikte und Probleme lassen sich ignorieren und wieder anzeigen (`<App-Daten>/ignored.json`).
 
 ## Backup
 

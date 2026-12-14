@@ -172,7 +172,7 @@ pub fn install_file(downloaded: &Path, mods_folder: &Path, suggested_name: &str)
     Ok(vec![file_name])
 }
 
-fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)?.flatten() {
         let p = e.path();

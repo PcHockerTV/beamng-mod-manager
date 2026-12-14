@@ -54,7 +54,8 @@ fn normalize(p: &str) -> String {
     p.replace('\\', "/").trim_start_matches('/').to_lowercase()
 }
 
-pub fn files_of(path: &Path) -> Vec<String> {
+/// Alle Dateien eines Mods (klein geschrieben, mit `/`), ohne Filter. `None`, wenn die Zip kaputt ist.
+pub fn raw_files_of(path: &Path) -> Option<Vec<String>> {
     let mut out = vec![];
     if path.is_dir() {
         fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
@@ -78,7 +79,14 @@ pub fn files_of(path: &Path) -> Vec<String> {
                             out.push(normalize(&name));
                         }
             }
+        } else {
+            return None;
         }
+    Some(out)
+}
+
+pub fn files_of(path: &Path) -> Vec<String> {
+    let mut out = raw_files_of(path).unwrap_or_default();
     out.retain(|p| !ignored(p));
     out
 }

@@ -231,3 +231,76 @@ export async function getThumbs(modsFolder: string): Promise<Record<string, stri
 export function beamngIcon(resourceId: number): string {
   return `https://www.beamng.com/data/resource_icons/${Math.floor(resourceId / 1000)}/${resourceId}.jpg`;
 }
+
+// ---- Profile ----
+export interface Profile { id: string; name: string; mods: string[]; states: Record<string, boolean> }
+export interface InstallProfiles { active: string; profiles: Profile[] }
+let demoProfiles: InstallProfiles = {
+  active: "main",
+  profiles: [
+    { id: "main", name: "", mods: ["etk_k_series_tuning.zip", "etk_k_turbo_kit.zip", "unpacked/my_wip_car"], states: {} },
+    { id: "test-1", name: "Test", mods: ["etk_k_turbo_kit.zip", "new_test_car.zip"], states: {} },
+  ],
+};
+const demoP = () => structuredClone(demoProfiles);
+export async function getProfiles(modsFolder: string): Promise<InstallProfiles> {
+  return inTauri ? invoke("get_profiles", { modsFolder }) : demoP();
+}
+export async function switchProfile(modsFolder: string, id: string): Promise<InstallProfiles> {
+  if (!inTauri) return ((demoProfiles.active = id), demoP());
+  return invoke("switch_profile", { modsFolder, id });
+}
+export async function createProfile(modsFolder: string, name: string, copyCurrent: boolean, switchTo: boolean): Promise<InstallProfiles> {
+  if (!inTauri) {
+    const id = "p-" + Date.now();
+    const cur = demoProfiles.profiles.find((p) => p.id === demoProfiles.active)!;
+    demoProfiles.profiles.push({ id, name, mods: copyCurrent ? [...cur.mods] : [], states: {} });
+    if (switchTo) demoProfiles.active = id;
+    return demoP();
+  }
+  return invoke("create_profile", { modsFolder, name, copyCurrent, switchTo });
+}
+export async function renameProfile(modsFolder: string, id: string, name: string): Promise<InstallProfiles> {
+  if (!inTauri) return (demoProfiles.profiles.find((p) => p.id === id)!.name = name), demoP();
+  return invoke("rename_profile", { modsFolder, id, name });
+}
+export async function deleteProfile(modsFolder: string, id: string): Promise<number> {
+  if (!inTauri) return (demoProfiles.profiles = demoProfiles.profiles.filter((p) => p.id !== id)), 0;
+  return invoke("delete_profile", { modsFolder, id });
+}
+export async function assignProfile(modsFolder: string, path: string, id: string, member: boolean): Promise<InstallProfiles> {
+  if (!inTauri) {
+    const rel = relPath(modsFolder, path)!;
+    const p = demoProfiles.profiles.find((x) => x.id === id)!;
+    p.mods = member ? [...new Set([...p.mods, rel])] : p.mods.filter((r) => r !== rel);
+    return demoP();
+  }
+  return invoke("assign_profile", { modsFolder, path, id, member });
+}
+/** Pfad relativ zum Mod-Ordner wie in den Profilen (`x.zip`, `unpacked/ordner`); `null` für Repo-Abos. */
+export function relPath(modsFolder: string, path: string): string | null {
+  const norm = (s: string) => s.replace(/\\/g, "/");
+  const base = norm(modsFolder).replace(/\/$/, "");
+  let p = norm(path);
+  if (p.startsWith(base + "/")) p = p.slice(base.length + 1);
+  else p = p.replace(/^\/mods\//, "");
+  return p.startsWith("repo/") ? null : p;
+}
+
+// ---- Probleme und Ignorieren ----
+export interface Problem { key: string; modName: string; fileName: string; kind: string; items: string[] }
+let demoIgnored: string[] = [];
+export async function findProblems(modsFolder: string): Promise<Problem[]> {
+  if (!inTauri) return [
+    { key: "vehicle_missing_info:my_wip_car:my_wip_car", modName: "my_wip_car", fileName: "my_wip_car", kind: "vehicle_missing_info", items: ["my_wip_car"] },
+    { key: "extra_folder:old_pack.zip:old_pack", modName: "old_pack", fileName: "old_pack.zip", kind: "extra_folder", items: ["old_pack"] },
+  ];
+  return invoke("find_problems", { modsFolder });
+}
+export async function getIgnored(modsFolder: string): Promise<string[]> {
+  return inTauri ? invoke("get_ignored", { modsFolder }) : [...demoIgnored];
+}
+export async function setIgnored(modsFolder: string, key: string, ignored: boolean): Promise<string[]> {
+  if (!inTauri) return (demoIgnored = ignored ? [...demoIgnored.filter((k) => k !== key), key] : demoIgnored.filter((k) => k !== key));
+  return invoke("set_ignored", { modsFolder, key, ignored });
+}

@@ -27,7 +27,8 @@ AI notice: This project was created with AI assistance. Most of the code and doc
 
 - **Game detection:** finds BeamNG.drive automatically, native on Linux, via Steam/Proton and on Windows. You can add your own folders too.
 - **Manage mods:** enable, disable and delete (to the trash), several at once. Locked while the game is running.
-- **Conflict detection:** shows mods that ship the same files.
+- **Conflicts & problems:** shows mods that ship the same files and detects typical mistakes (broken zips, wrong folder structure, incomplete vehicles or maps). Anything that is fine can be ignored.
+- **Profiles:** several mod sets per installation, e.g. a test profile. Switching only moves files, nothing is copied.
 - **Find mods:** beamng.com or any address in the built-in browser, downloads go straight into the mods folder. Bookmarks and download history included.
 - **Updates** for mods from beamng.com, **install a zip file** from disk.
 - **Install target:** Linux native, Proton or both. Mods can be copied between installations.
@@ -69,6 +70,24 @@ What changed in which version is in the [CHANGELOG](CHANGELOG.md).
 - **Updates:** for mods from beamng.com the mod page (`/resources/<id>/`) is queried and the version ID in
   the download link is compared. Subscriptions from the in-game repository (`mods/repo/`) are updated by
   the game itself. Other sites have no reliable version info, use "Open page" there.
+
+## Profiles
+
+Each installation has a main profile and as many extra profiles as you like (sidebar: "Profile", ⚙ to manage).
+Only the active profile's mods are in `mods/`. The others are parked in `BeamNG.drive/bmm-profiles/<user folder>/`,
+next to the user folder and therefore on the same drive, so switching just moves files. A mod can belong to several
+profiles ("⋯" → "Profiles …"), each profile remembers which mods were enabled. New mods always go into the active
+profile. Subscriptions from the in-game repository (`mods/repo/`) are managed by the game and stay in every profile.
+Deleting a profile moves mods that only belonged to it to the trash. Backups cover the active profile.
+
+## Problem detection
+
+Besides conflicts, the "Conflicts & problems" tab lists typical mistakes, found by looking at the files only:
+damaged zips, zip inside a zip, one folder level too many (`mymod/vehicles/…`), mods without loadable content,
+new vehicles (with a main part) without `info.json` or without a configuration (`.pc`), maps with terrain but without
+`main.level.json`/`.mis` or without `info.json`, `.rar`/`.7z` files and stray folders in `mods/`. Parts and
+configuration packs for existing vehicles and add-ons for existing maps are not flagged. Conflicts and problems
+can be ignored and shown again (`<app data>/ignored.json`).
 
 ## Backup
 

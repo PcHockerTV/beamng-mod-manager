@@ -7,6 +7,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+## [0.3.0] – 2026-12-14
+
+### Neu
+- **Profile:** mehrere Mod-Zusammenstellungen pro Installation, z. B. ein Testprofil neben dem Hauptprofil. Im Mod-Ordner liegen nur die Mods des aktiven Profils, die anderen parkt die App daneben auf demselben Laufwerk (Wechseln geht sofort). Neue Mods landen im aktiven Profil, ein Mod kann zu mehreren Profilen gehören („⋯“ → „Profile …“). Jedes Profil merkt sich, welche Mods aktiviert waren. Abos aus dem In-Game-Repo bleiben in jedem Profil.
+- **Problem-Erkennung:** Der Tab „Konflikte & Probleme“ zeigt jetzt auch typische Fehler: kaputte Zips, Zip in der Zip, eine Ordnerebene zu viel, Mods ohne ladbaren Inhalt, neue Fahrzeuge ohne info.json oder Konfiguration, Karten ohne Hauptdatei oder info.json, .rar/.7z-Archive und verirrte Ordner im Mod-Ordner. Betroffene Mods bekommen in der Liste ein „Problem“-Schild.
+- **Ignorieren:** Konflikte und Probleme, die in Ordnung sind, lassen sich ausblenden und später wieder anzeigen.
+
 ## [0.2.1] – 2026-12-13
 
 ### Behoben
@@ -59,7 +66,8 @@ Erste Version.
 - Oberfläche im Liquid-Glass-Look, eigenes App-Icon.
 - Installer: AppImage, .rpm, .deb (Linux) und Setup/MSI (Windows), gebaut per GitHub Actions.
 
-[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.1...HEAD
+[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.0...v0.1.1

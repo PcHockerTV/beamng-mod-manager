@@ -1,11 +1,13 @@
 mod backup;
 mod bookmarks;
+mod checks;
 mod browser;
 mod conflicts;
 mod detect;
 mod i18n;
 mod manage;
 mod mods;
+mod profiles;
 mod store;
 mod thumbs;
 
@@ -25,6 +27,8 @@ pub(crate) struct AppState {
     pub meta_lock: Mutex<()>,
     /// Downloads dieser Sitzung (nur im Speicher)
     pub downloads: Mutex<Vec<browser::DownloadEntry>>,
+    /// Profile und Ignorier-Liste nur nacheinander anfassen
+    pub profile_lock: Mutex<()>,
 }
 
 #[derive(Clone, Serialize)]
@@ -337,6 +341,140 @@ async fn clear_downloads(app: tauri::AppHandle) {
     browser::downloads_changed(&app);
 }
 
+// ---- Profile ----
+
+fn profiles_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("profiles.json"))
+}
+
+/// Profile einer Installation laden, ändern und speichern (unter Sperre).
+fn with_profiles<T>(app: &tauri::AppHandle, mods_folder: &str, f: impl FnOnce(&std::path::Path, &mut profiles::InstallProfiles) -> Result<T, String>) -> Result<(T, profiles::InstallProfiles), String> {
+    let state = app.state::<AppState>();
+    let _g = state.profile_lock.lock().unwrap();
+    let file = profiles_file(app)?;
+    let mut all = profiles::load(&file);
+    let mut p = all.get(mods_folder).cloned().unwrap_or_default();
+    let folder = PathBuf::from(mods_folder);
+    let res = f(&folder, &mut p)?;
+    profiles::sync_active(&folder, &mut p);
+    all.insert(mods_folder.to_string(), p.clone());
+    profiles::save(&file, &all)?;
+    Ok((res, p))
+}
+
+#[tauri::command]
+async fn get_profiles(app: tauri::AppHandle, mods_folder: String) -> Result<profiles::InstallProfiles, String> {
+    tauri::async_runtime::spawn_blocking(move || with_profiles(&app, &mods_folder, |_, _| Ok(())).map(|(_, p)| p))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn switch_profile(app: tauri::AppHandle, mods_folder: String, id: String) -> Result<profiles::InstallProfiles, String> {
+    manage::ensure_not_running()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        with_profiles(&app, &mods_folder, |folder, p| profiles::switch(folder, &profiles::pool_dir(folder), p, &id)).map(|(_, p)| p)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn create_profile(app: tauri::AppHandle, mods_folder: String, name: String, copy_current: bool, switch_to: bool) -> Result<profiles::InstallProfiles, String> {
+    if switch_to {
+        manage::ensure_not_running()?;
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        with_profiles(&app, &mods_folder, |folder, p| {
+            let id = profiles::create(folder, p, &name, copy_current)?;
+            if switch_to {
+                profiles::switch(folder, &profiles::pool_dir(folder), p, &id)?;
+            }
+            Ok(())
+        })
+        .map(|(_, p)| p)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn rename_profile(app: tauri::AppHandle, mods_folder: String, id: String, name: String) -> Result<profiles::InstallProfiles, String> {
+    tauri::async_runtime::spawn_blocking(move || with_profiles(&app, &mods_folder, |_, p| profiles::rename(p, &id, &name)).map(|(_, p)| p))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Löscht ein inaktives Profil; gibt zurück, wie viele Mods (nur dort vorhanden) im Papierkorb landeten.
+#[tauri::command]
+async fn delete_profile(app: tauri::AppHandle, mods_folder: String, id: String) -> Result<usize, String> {
+    tauri::async_runtime::spawn_blocking(move || with_profiles(&app, &mods_folder, |folder, p| profiles::delete(&profiles::pool_dir(folder), p, &id)).map(|(n, _)| n))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn assign_profile(app: tauri::AppHandle, mods_folder: String, path: String, id: String, member: bool) -> Result<profiles::InstallProfiles, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        with_profiles(&app, &mods_folder, |folder, p| {
+            let rel = profiles::rel_of(folder, &PathBuf::from(&path)).ok_or(i18n::t("Repo-Abos verwaltet das Spiel selbst.", "Repository subscriptions are managed by the game."))?;
+            if id == p.active && !member {
+                manage::ensure_not_running()?;
+            }
+            profiles::assign(folder, &profiles::pool_dir(folder), p, &rel, &id, member)
+        })
+        .map(|(_, p)| p)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+// ---- Probleme und Ignorieren ----
+
+#[tauri::command]
+async fn find_problems(mods_folder: String) -> Result<Vec<checks::Problem>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let folder = PathBuf::from(mods_folder);
+        let mods = mods::list_mods(&folder)?;
+        Ok(checks::find_problems(&folder, &mods))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn ignored_file(app: &tauri::AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_data_dir().map_err(|e| e.to_string())?.join("ignored.json"))
+}
+
+type Ignored = HashMap<String, Vec<String>>;
+
+fn load_ignored(app: &tauri::AppHandle) -> Ignored {
+    ignored_file(app).ok().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+}
+
+#[tauri::command]
+fn get_ignored(app: tauri::AppHandle, mods_folder: String) -> Vec<String> {
+    load_ignored(&app).remove(&mods_folder).unwrap_or_default()
+}
+
+#[tauri::command]
+fn set_ignored(app: tauri::AppHandle, mods_folder: String, key: String, ignored: bool) -> Result<Vec<String>, String> {
+    let state = app.state::<AppState>();
+    let _g = state.profile_lock.lock().unwrap();
+    let mut all = load_ignored(&app);
+    let list = all.entry(mods_folder.clone()).or_default();
+    list.retain(|k| *k != key);
+    if ignored {
+        list.push(key);
+    }
+    let f = ignored_file(&app)?;
+    if let Some(d) = f.parent() {
+        std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
+    }
+    std::fs::write(&f, serde_json::to_string_pretty(&all).unwrap()).map_err(|e| e.to_string())?;
+    Ok(all.remove(&mods_folder).unwrap_or_default())
+}
+
 #[tauri::command]
 fn set_language(lang: String) {
     i18n::set(&lang);
@@ -429,6 +567,18 @@ async fn update_mod(app: tauri::AppHandle, mods_folder: String, file_name: Strin
                 set_alias_inner(&app2, &mods_folder, &file_name, None)?;
                 set_alias_inner(&app2, &mods_folder, new, Some(a))?;
             }
+        // Andere Profile, die den Mod auch haben, kennen jetzt den neuen Dateinamen
+        if let Some(new) = files.first()
+            && *new != file_name {
+                let st = app2.state::<AppState>();
+                let _g = st.profile_lock.lock().unwrap();
+                let pf = profiles_file(&app2)?;
+                let mut all = profiles::load(&pf);
+                if let Some(p) = all.get_mut(&mods_folder) {
+                    profiles::rename_mod(p, &file_name, new);
+                    profiles::save(&pf, &all)?;
+                }
+            }
         Ok(files)
     })
     .await
@@ -463,6 +613,15 @@ pub fn run() {
             get_thumbs,
             open_store,
             set_language,
+            get_profiles,
+            switch_profile,
+            create_profile,
+            rename_profile,
+            delete_profile,
+            assign_profile,
+            find_problems,
+            get_ignored,
+            set_ignored,
             get_downloads,
             clear_downloads,
             get_bookmarks,
