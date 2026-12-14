@@ -304,3 +304,12 @@ export async function setIgnored(modsFolder: string, key: string, ignored: boole
   if (!inTauri) return (demoIgnored = ignored ? [...demoIgnored.filter((k) => k !== key), key] : demoIgnored.filter((k) => k !== key));
   return invoke("set_ignored", { modsFolder, key, ignored });
 }
+
+// ---- Log ----
+export function logMessage(level: "info" | "warn" | "error", message: string): void {
+  if (inTauri) invoke("log_message", { level, message }).catch(() => {});
+  else if (level !== "info") console.warn(message);
+}
+export async function openLogFolder(): Promise<void> {
+  if (inTauri) await invoke("open_log_folder");
+}

@@ -10,6 +10,7 @@
     getDownloads, clearDownloads, onDownloadsChanged, type DownloadEntry,
     getProfiles, switchProfile, createProfile, renameProfile, deleteProfile, assignProfile, relPath, type InstallProfiles, type Profile,
     findProblems, getIgnored, setIgnored, type Problem,
+    logMessage, openLogFolder,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
   import { t, hasKey, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
@@ -71,7 +72,7 @@
       const p = await getProfiles(folder);
       if (selected?.modsFolder === folder) profiles = p;
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     }
   }
   async function profileOp(fn: (folder: string) => Promise<InstallProfiles>, reload = false) {
@@ -82,7 +83,7 @@
       if (reload) await refresh();
       return true;
     } catch (e) {
-      showToast(String(e));
+      fail(e);
       return false;
     } finally {
       profileBusy = false;
@@ -120,7 +121,7 @@
       showToast(t("profileDeleted", { n }));
       profiles = await getProfiles(selected.modsFolder);
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     } finally {
       profileBusy = false;
     }
@@ -160,7 +161,7 @@
     try {
       ignored = await setIgnored(selected.modsFolder, key, ig);
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     }
   }
   let showDownloads = $state(false);
@@ -195,14 +196,14 @@
     try {
       bookmarks = await addBookmark(webUrl.trim());
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     }
   }
   async function dropBookmark(b: Bookmark) {
     try {
       bookmarks = await removeBookmark(b.url);
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     }
   }
   let menuPos = $state<{ right: number; top?: number; bottom?: number }>({ right: 0 });
@@ -260,7 +261,7 @@
       await setAlias(selected.modsFolder, m.fileName, alias);
       aliases = await getAliases(selected.modsFolder);
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     }
   }
 
@@ -292,6 +293,13 @@
     return Math.max(1, Math.round(b / 1e3)) + " KB";
   }
 
+  /** Fehler anzeigen und ins Log schreiben */
+  function fail(e: unknown) {
+    const msg = String(e);
+    logMessage("warn", msg);
+    showToast(msg);
+  }
+
   function showToast(msg: string) {
     toast = msg;
     setTimeout(() => (toast === msg ? (toast = "") : null), 5000);
@@ -302,7 +310,7 @@
     try {
       [mods, meta, aliases] = await Promise.all([listMods(selected.modsFolder), getMeta(selected.modsFolder), getAliases(selected.modsFolder)]);
     } catch (e) {
-      showToast(String(e));
+      fail(e);
       mods = [];
     }
     const folder = selected.modsFolder;
@@ -322,7 +330,7 @@
       const [c, p] = await Promise.all([findConflicts(folder), findProblems(folder)]);
       if (selected?.modsFolder === folder) [conflicts, problems] = [c, p];
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     } finally {
       checkingConflicts = false;
     }
@@ -346,7 +354,7 @@
       await setModActive(selected.modsFolder, m, next);
       m.active = next;
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     } finally {
       busy = null;
     }
@@ -419,7 +427,7 @@
       if (!saved.includes(gi.userFolder)) localStorage.setItem(CUSTOM_KEY, JSON.stringify([...saved, gi.userFolder]));
       await select(installs.find((i) => i.modsFolder === gi.modsFolder)!);
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     }
   }
 
@@ -431,7 +439,7 @@
       updates = Object.fromEntries(list.map((u) => [u.fileName, u]));
       showToast(list.length ? t("updatesFound", { n: list.length }) : t("upToDate"));
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     } finally {
       checkingUpdates = false;
     }
@@ -447,7 +455,7 @@
       showToast(t("updated", { name: displayName(m) }));
       await refresh();
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     } finally {
       updating = null;
     }
@@ -458,7 +466,7 @@
     try {
       await openStore(effectiveTargets, url);
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     }
   }
 
@@ -471,7 +479,7 @@
         await refresh();
       }
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     }
   }
 
@@ -488,7 +496,7 @@
       await copyMod(selected.modsFolder, m, to.modsFolder);
       showToast(t("copied", { name: displayName(m), to: label(to) }));
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     }
   }
 
@@ -508,7 +516,7 @@
         if (kind === "import") await refresh();
       }
     } catch (e) {
-      showToast(String(e));
+      fail(e);
     } finally {
       backupBusy = false;
       progress = null;
@@ -523,6 +531,10 @@
   }
 
   onMount(() => {
+    const onErr = (ev: ErrorEvent) => logMessage("error", `JS: ${ev.message} (${ev.filename}:${ev.lineno})`);
+    const onRej = (ev: PromiseRejectionEvent) => logMessage("error", `JS (Promise): ${String(ev.reason)}`);
+    window.addEventListener("error", onErr);
+    window.addEventListener("unhandledrejection", onRej);
     (async () => {
       try {
         installs = await detectInstalls();
@@ -536,7 +548,7 @@
         }
         if (installs.length) await select(installs[0]);
       } catch (e) {
-        showToast(String(e));
+        fail(e);
       } finally {
         loading = false;
       }
@@ -559,7 +571,7 @@
       },
       (msg) => showToast(msg),
     ).then((u) => (unlisten = u));
-    return () => (clearInterval(timer), unlisten(), unlistenProgress(), unlistenMarks(), unlistenDl());
+    return () => (clearInterval(timer), unlisten(), unlistenProgress(), unlistenMarks(), unlistenDl(), window.removeEventListener("error", onErr), window.removeEventListener("unhandledrejection", onRej));
   });
 </script>
 
@@ -646,7 +658,10 @@
         <option value="en">English</option>
       </select>
     </label>
-    <p class="disclaimer">{t("disclaimer")}</p>
+    <p class="disclaimer">
+      {t("disclaimer")}
+      {#if inTauri}<button class="link" title={t("openLogsTitle")} onclick={() => openLogFolder().catch(fail)}>{t("openLogs")}</button>{/if}
+    </p>
   </aside>
 
   <main class="glass content">
@@ -663,7 +678,7 @@
           <button class:on={view === "tiles"} title={t("tiles")} onclick={() => setView("tiles")}>▦</button>
         </div>
         {#if inTauri && selected}
-          <button class="ghost icon" title={t("openModsFolder")} onclick={() => selected && openFolder(selected.modsFolder).catch((e) => showToast(String(e)))}>📂</button>
+          <button class="ghost icon" title={t("openModsFolder")} onclick={() => selected && openFolder(selected.modsFolder).catch((e) => fail(e))}>📂</button>
         {/if}
         <button class="ghost" class:active-btn={selecting} title={t("selectMany")} onclick={() => (selecting ? stopSelecting() : (selecting = true))}>
           {selecting ? t("stopSelect") : t("select")}
@@ -863,7 +878,7 @@
       <button role="menuitem" onclick={() => menuAction((mod) => { renameValue = ""; renaming = mod.path; commitRename(mod); })}>{t("resetName")}</button>
     {/if}
     {#if inTauri}
-      <button role="menuitem" onclick={() => menuAction((mod) => revealMod(mod.path).catch((e) => showToast(String(e))))}>{t("reveal")}</button>
+      <button role="menuitem" onclick={() => menuAction((mod) => revealMod(mod.path).catch((e) => fail(e)))}>{t("reveal")}</button>
     {/if}
     {#if installs.length > 1}
       <button role="menuitem" onclick={() => menuAction((mod) => (copySource = mod))}>{t("copyTo")}</button>
@@ -1250,6 +1265,8 @@
   .dl-list .txt { display: flex; flex-direction: column; min-width: 0; }
   .dl-list .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .dl-list .msg { font-size: 0.75rem; color: var(--muted); word-break: break-word; }
+  .link { all: unset; cursor: pointer; text-decoration: underline; color: rgba(244, 246, 251, 0.6); margin-left: 4px; }
+  .link:hover { color: #f4f6fb; }
   .lang { margin: auto 6px 0; padding-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
   .lang select { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 5px 10px; color: inherit; font: inherit; font-size: 0.8rem; outline: none; cursor: pointer; }
   .lang option { background: #1c2140; color: #f4f6fb; }

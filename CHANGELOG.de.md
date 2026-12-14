@@ -13,6 +13,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 - **Profile:** mehrere Mod-Zusammenstellungen pro Installation, z. B. ein Testprofil neben dem Hauptprofil. Im Mod-Ordner liegen nur die Mods des aktiven Profils, die anderen parkt die App daneben auf demselben Laufwerk (Wechseln geht sofort). Neue Mods landen im aktiven Profil, ein Mod kann zu mehreren Profilen gehören („⋯“ → „Profile …“). Jedes Profil merkt sich, welche Mods aktiviert waren. Abos aus dem In-Game-Repo bleiben in jedem Profil.
 - **Problem-Erkennung:** Der Tab „Konflikte & Probleme“ zeigt jetzt auch typische Fehler: kaputte Zips, Zip in der Zip, eine Ordnerebene zu viel, Mods ohne ladbaren Inhalt, neue Fahrzeuge ohne info.json oder Konfiguration, Karten ohne Hauptdatei oder info.json, .rar/.7z-Archive und verirrte Ordner im Mod-Ordner. Betroffene Mods bekommen in der Liste ein „Problem“-Schild.
 - **Ignorieren:** Konflikte und Probleme, die in Ordnung sind, lassen sich ausblenden und später wieder anzeigen.
+- **Logdatei:** Die App protokolliert Start, gefundene Installationen, Downloads, Installationen, Profilwechsel und jeden Fehler. „Logs“ unten links öffnet den Ordner, so lässt sich die Datei an einen Fehlerbericht anhängen.
 
 ## [0.2.1] – 2026-12-13
 

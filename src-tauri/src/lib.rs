@@ -17,6 +17,15 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
+/// Ergebnis einer Aktion ins Log: Erfolg als Info, Fehler als Warnung.
+pub(crate) fn logged<T>(what: impl std::fmt::Display, r: Result<T, String>) -> Result<T, String> {
+    match &r {
+        Ok(_) => log::info!("{what}: ok"),
+        Err(e) => log::warn!("{what}: {e}"),
+    }
+    r
+}
+
 #[derive(Default)]
 pub(crate) struct AppState {
     /// Ziel-Mod-Ordner für Downloads aus dem Browserfenster
@@ -156,7 +165,12 @@ async fn get_thumbs(app: tauri::AppHandle, mods_folder: String) -> Result<HashMa
 
 #[tauri::command]
 fn detect_installs() -> Vec<detect::GameInstall> {
-    detect::detect()
+    let found = detect::detect();
+    log::info!("Installationen gefunden: {}", found.len());
+    for i in &found {
+        log::info!("  {:?}: {} (mods-Ordner vorhanden: {})", i.kind, i.mods_folder.display(), i.mods_folder_exists);
+    }
+    found
 }
 
 /// Ordner von Hand auswählen: akzeptiert User-Ordner oder direkt den `mods`-Ordner.
@@ -186,13 +200,13 @@ fn game_running() -> bool {
 
 #[tauri::command]
 fn set_mod_active(mods_folder: String, name: String, path: String, active: bool) -> Result<(), String> {
-    manage::set_active(&PathBuf::from(mods_folder), &name, &PathBuf::from(path), active)
+    logged(format!("{} {name}", if active { "Aktivieren" } else { "Deaktivieren" }), manage::set_active(&PathBuf::from(mods_folder), &name, &PathBuf::from(path), active))
 }
 
 #[tauri::command]
 fn delete_mod(app: tauri::AppHandle, mods_folder: String, name: String, path: String) -> Result<(), String> {
     let p = PathBuf::from(&path);
-    manage::delete(&PathBuf::from(&mods_folder), &name, &p)?;
+    logged(format!("Löschen {}", p.display()), manage::delete(&PathBuf::from(&mods_folder), &name, &p))?;
     // Herkunfts-Notiz mit aufräumen
     if let Some(file) = p.file_name().map(|f| f.to_string_lossy().into_owned()) {
         let state = app.state::<AppState>();
@@ -226,6 +240,11 @@ fn get_meta(app: tauri::AppHandle, mods_folder: String) -> Result<HashMap<String
 /// Eine Zip-Datei von der Platte installieren (z.B. wenn der Browser-Download nicht klappt).
 #[tauri::command]
 fn install_from_file(mods_folders: Vec<String>, path: String) -> Result<Vec<String>, String> {
+    let what = format!("Zip installieren {path} -> {}", mods_folders.join(", "));
+    logged(what, install_from_file_inner(mods_folders, path))
+}
+
+fn install_from_file_inner(mods_folders: Vec<String>, path: String) -> Result<Vec<String>, String> {
     let src = PathBuf::from(&path);
     let name = src.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let folders: Vec<PathBuf> = mods_folders.into_iter().map(PathBuf::from).collect();
@@ -247,6 +266,11 @@ fn install_from_file(mods_folders: Vec<String>, path: String) -> Result<Vec<Stri
 /// Mod in eine andere Installation kopieren (inkl. Herkunfts-Notiz).
 #[tauri::command]
 fn copy_mod(app: tauri::AppHandle, from_folder: String, path: String, to_folder: String) -> Result<String, String> {
+    let what = format!("Kopieren {path} -> {to_folder}");
+    logged(what, copy_mod_inner(app, from_folder, path, to_folder))
+}
+
+fn copy_mod_inner(app: tauri::AppHandle, from_folder: String, path: String, to_folder: String) -> Result<String, String> {
     let src = PathBuf::from(&path);
     if !src.starts_with(&from_folder) {
         return Err(i18n::t("Pfad liegt nicht im Mod-Ordner.", "Path is not inside the mods folder.").into());
@@ -292,13 +316,21 @@ async fn export_backup(app: tauri::AppHandle, mods_folder: String, dest: String)
     let meta = store::load_meta(&meta_file(&app)?).remove(&mods_folder).unwrap_or_default();
     let aliases = load_aliases(&app).remove(&mods_folder).unwrap_or_default();
     let progress = progress_emitter(&app, i18n::t("Backup wird erstellt", "Creating backup"));
-    tauri::async_runtime::spawn_blocking(move || backup::export(&PathBuf::from(mods_folder), &PathBuf::from(dest), &meta, &aliases, progress))
+    let what = format!("Backup exportieren {mods_folder} -> {dest}");
+    let r = tauri::async_runtime::spawn_blocking(move || backup::export(&PathBuf::from(mods_folder), &PathBuf::from(dest), &meta, &aliases, progress))
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+    logged(what, r)
 }
 
 #[tauri::command]
 async fn import_backup(app: tauri::AppHandle, mods_folder: String, src: String) -> Result<usize, String> {
+    let what = format!("Backup einspielen {src} -> {mods_folder}");
+    logged(what, import_backup_inner(app, mods_folder, src).await)
+}
+
+async fn import_backup_inner(app: tauri::AppHandle, mods_folder: String, src: String) -> Result<usize, String> {
     manage::ensure_not_running()?;
     let progress = progress_emitter(&app, i18n::t("Backup wird eingespielt", "Restoring backup"));
     let folder = PathBuf::from(&mods_folder);
@@ -373,7 +405,8 @@ async fn get_profiles(app: tauri::AppHandle, mods_folder: String) -> Result<prof
 async fn switch_profile(app: tauri::AppHandle, mods_folder: String, id: String) -> Result<profiles::InstallProfiles, String> {
     manage::ensure_not_running()?;
     tauri::async_runtime::spawn_blocking(move || {
-        with_profiles(&app, &mods_folder, |folder, p| profiles::switch(folder, &profiles::pool_dir(folder), p, &id)).map(|(_, p)| p)
+        let what = format!("Profil wechseln zu {id} ({mods_folder})");
+        logged(what, with_profiles(&app, &mods_folder, |folder, p| profiles::switch(folder, &profiles::pool_dir(folder), p, &id)).map(|(_, p)| p))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -385,14 +418,16 @@ async fn create_profile(app: tauri::AppHandle, mods_folder: String, name: String
         manage::ensure_not_running()?;
     }
     tauri::async_runtime::spawn_blocking(move || {
-        with_profiles(&app, &mods_folder, |folder, p| {
+        let what = format!("Profil anlegen „{name}“ (Kopie: {copy_current}, wechseln: {switch_to})");
+        let r = with_profiles(&app, &mods_folder, |folder, p| {
             let id = profiles::create(folder, p, &name, copy_current)?;
             if switch_to {
                 profiles::switch(folder, &profiles::pool_dir(folder), p, &id)?;
             }
             Ok(())
         })
-        .map(|(_, p)| p)
+        .map(|(_, p)| p);
+        logged(what, r)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -408,7 +443,10 @@ async fn rename_profile(app: tauri::AppHandle, mods_folder: String, id: String, 
 /// Löscht ein inaktives Profil; gibt zurück, wie viele Mods (nur dort vorhanden) im Papierkorb landeten.
 #[tauri::command]
 async fn delete_profile(app: tauri::AppHandle, mods_folder: String, id: String) -> Result<usize, String> {
-    tauri::async_runtime::spawn_blocking(move || with_profiles(&app, &mods_folder, |folder, p| profiles::delete(&profiles::pool_dir(folder), p, &id)).map(|(n, _)| n))
+    tauri::async_runtime::spawn_blocking(move || {
+        let what = format!("Profil löschen {id} ({mods_folder})");
+        logged(what, with_profiles(&app, &mods_folder, |folder, p| profiles::delete(&profiles::pool_dir(folder), p, &id)).map(|(n, _)| n))
+    })
         .await
         .map_err(|e| e.to_string())?
 }
@@ -416,14 +454,16 @@ async fn delete_profile(app: tauri::AppHandle, mods_folder: String, id: String) 
 #[tauri::command]
 async fn assign_profile(app: tauri::AppHandle, mods_folder: String, path: String, id: String, member: bool) -> Result<profiles::InstallProfiles, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        with_profiles(&app, &mods_folder, |folder, p| {
+        let what = format!("Profil-Zuordnung {path} -> {id}: {member}");
+        let r = with_profiles(&app, &mods_folder, |folder, p| {
             let rel = profiles::rel_of(folder, &PathBuf::from(&path)).ok_or(i18n::t("Repo-Abos verwaltet das Spiel selbst.", "Repository subscriptions are managed by the game."))?;
             if id == p.active && !member {
                 manage::ensure_not_running()?;
             }
             profiles::assign(folder, &profiles::pool_dir(folder), p, &rel, &id, member)
         })
-        .map(|(_, p)| p)
+        .map(|(_, p)| p);
+        logged(what, r)
     })
     .await
     .map_err(|e| e.to_string())?
@@ -532,6 +572,11 @@ async fn check_updates(app: tauri::AppHandle, mods_folder: String) -> Result<Vec
 
 #[tauri::command]
 async fn update_mod(app: tauri::AppHandle, mods_folder: String, file_name: String) -> Result<Vec<String>, String> {
+    let what = format!("Update {file_name} in {mods_folder}");
+    logged(what, update_mod_inner(app, mods_folder, file_name).await)
+}
+
+async fn update_mod_inner(app: tauri::AppHandle, mods_folder: String, file_name: String) -> Result<Vec<String>, String> {
     let f = meta_file(&app)?;
     let meta = store::load_meta(&f)
         .get(&mods_folder)
@@ -585,10 +630,68 @@ async fn update_mod(app: tauri::AppHandle, mods_folder: String, file_name: Strin
     .map_err(|e| e.to_string())?
 }
 
+// ---- Log ----
+
+/// Meldungen aus der Oberfläche (Fehler, die als Hinweis angezeigt wurden) ins Log schreiben.
+#[tauri::command]
+fn log_message(level: String, message: String) {
+    let msg: String = message.chars().take(4000).collect();
+    match level.as_str() {
+        "error" => log::error!(target: "ui", "{msg}"),
+        "warn" => log::warn!(target: "ui", "{msg}"),
+        _ => log::info!(target: "ui", "{msg}"),
+    }
+}
+
+#[tauri::command]
+async fn open_log_folder(app: tauri::AppHandle) -> Result<(), String> {
+    let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(|e| format!("{}: {e}", i18n::t("Ordner ließ sich nicht öffnen", "Could not open folder")))
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
+    use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
+    tauri_plugin_log::Builder::new()
+        .clear_targets()
+        .targets([Target::new(TargetKind::LogDir { file_name: Some("beamng-mod-manager".into()) }), Target::new(TargetKind::Stdout)])
+        .level(log::LevelFilter::Info)
+        // Bibliotheken nur, wenn etwas schiefgeht
+        .level_for("reqwest", log::LevelFilter::Warn)
+        .level_for("hyper", log::LevelFilter::Warn)
+        .level_for("hyper_util", log::LevelFilter::Warn)
+        .level_for("rustls", log::LevelFilter::Warn)
+        .level_for("tao", log::LevelFilter::Warn)
+        .level_for("wry", log::LevelFilter::Warn)
+        .max_file_size(2_000_000)
+        .rotation_strategy(RotationStrategy::KeepSome(3))
+        .timezone_strategy(TimezoneStrategy::UseLocal)
+        .build()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     i18n::init_from_env();
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        log::error!("Absturz: {info}");
+        default_hook(info);
+    }));
     tauri::Builder::default()
+        .plugin(log_plugin())
+        .setup(|_| {
+            log::info!(
+                "Start: BeamNG Mod Manager {} auf {} ({})",
+                env!("CARGO_PKG_VERSION"),
+                sysinfo::System::long_os_version().unwrap_or_else(|| std::env::consts::OS.into()),
+                std::env::consts::ARCH
+            );
+            Ok(())
+        })
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
@@ -613,6 +716,8 @@ pub fn run() {
             get_thumbs,
             open_store,
             set_language,
+            log_message,
+            open_log_folder,
             get_profiles,
             switch_profile,
             create_profile,

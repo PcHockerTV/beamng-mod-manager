@@ -117,6 +117,13 @@ aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solan
 - Es werden keine Logins, Captchas oder Bezahlschranken umgangen und keine Daten gesammelt.
 - Bitte lade Mods nur dort, wo ihre Ersteller sie selbst veröffentlicht haben.
 
+## Logs und Fehlerberichte
+
+Die App schreibt eine Logdatei (`beamng-mod-manager.log`, max. 2 MB, die letzten 3 bleiben): Start und Version,
+gefundene Installationen, Downloads, Installationen, Profilwechsel und jeden Fehler. „Logs“ unten links öffnet den Ordner.
+Bei Fehlerberichten bitte die Datei anhängen. Sie enthält Ordnerpfade (und damit den Benutzernamen), sonst keine persönlichen Daten.
+Ablage: Linux `~/.local/share/dev.pchocker.beamngmm/logs/`, Windows `%LOCALAPPDATA%\dev.pchocker.beamngmm\logs\`.
+
 ## Sprache
 
 Die Oberfläche gibt es auf Deutsch und Englisch. Standard ist die Systemsprache, unten links unter

@@ -70,6 +70,7 @@ pub fn downloads_changed(app: &AppHandle) {
 }
 
 fn dl_start(app: &AppHandle, name: String) -> u64 {
+    log::info!("Download gestartet: {name}");
     let state = app.state::<AppState>();
     let id = {
         let mut list = state.downloads.lock().unwrap();
@@ -82,6 +83,10 @@ fn dl_start(app: &AppHandle, name: String) -> u64 {
 }
 
 fn dl_finish(app: &AppHandle, id: u64, status: DlStatus, name: Option<String>, message: String) {
+    match status {
+        DlStatus::Error => log::warn!("Download #{id} fehlgeschlagen ({}): {message}", name.as_deref().unwrap_or("?")),
+        _ => log::info!("Download #{id} installiert: {message}"),
+    }
     if let Some(d) = app.state::<AppState>().downloads.lock().unwrap().iter_mut().find(|d| d.id == id) {
         d.status = status;
         d.message = message;
@@ -394,6 +399,7 @@ fn fetch_ourselves(app: AppHandle, url: Url) {
 }
 
 pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(), String> {
+    log::info!("Browserfenster: {} -> {:?}", start.host_str().unwrap_or("?"), mods_folders);
     set_targets(app, mods_folders);
 
     if let Some(w) = app.get_webview_window(LABEL) {

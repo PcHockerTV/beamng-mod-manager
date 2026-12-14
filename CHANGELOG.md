@@ -13,6 +13,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Profiles:** several mod sets per installation, e.g. a test profile next to the main one. Only the active profile's mods are in the mods folder, the others are parked next to it on the same drive (switching is instant). New mods go into the active profile, a mod can belong to several profiles ("⋯" → "Profiles …"). Each profile remembers which mods were enabled. Subscriptions from the in-game repository stay in every profile.
 - **Problem detection:** the "Conflicts & problems" tab now also lists typical mistakes: damaged zips, zip inside a zip, one folder level too many, mods without loadable content, new vehicles without info.json or configuration, maps without main file or info.json, .rar/.7z archives and stray folders in the mods folder. Affected mods get a "Problem" tag in the list.
 - **Ignore:** conflicts and problems you know are fine can be ignored and shown again later.
+- **Log file:** the app logs its start, detected installations, downloads, installs, profile switches and every error. "Logs" at the bottom left opens the folder, so the file can be attached to a bug report.
 
 ## [0.2.1] – 2026-12-13
 

@@ -116,6 +116,13 @@ from the backup and keeps everything else. Restoring is locked while BeamNG is r
 - No logins, captchas or paywalls are bypassed, and no data is collected.
 - Please only download mods where their creators published them.
 
+## Logs and bug reports
+
+The app writes a log file (`beamng-mod-manager.log`, max. 2 MB, the last 3 files are kept): start and version,
+detected installations, downloads, installs, profile switches and every error. "Logs" at the bottom left opens the folder.
+Please attach the file to bug reports. It contains folder paths (and therefore your user name), but no other personal data.
+Locations: Linux `~/.local/share/dev.pchocker.beamngmm/logs/`, Windows `%LOCALAPPDATA%\dev.pchocker.beamngmm\logs\`.
+
 ## Language
 
 The UI is available in English and German. It follows the system language by default; you can pick one
