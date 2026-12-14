@@ -7,6 +7,14 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.4.0] – 2026-12-14
+
+### Added
+- **Safety check for downloads:** mods containing programs or scripts for the operating system (.exe, .dll, .bat, .ps1 and the like, also when disguised as another file type) are no longer installed automatically. A warning shows what was found, with "Install anyway" or "Discard". Zips with paths that would escape the mods folder, and zip bombs, are always rejected.
+- **Hints in "Conflicts & problems":** installed mods with programs, and Lua code using functions mods rarely need (os.execute, io.popen, ffi, obfuscated code, web addresses), are listed. The Lua hints are only hints and can be ignored.
+- **VirusTotal lookup:** "⋯" → "Look up on VirusTotal" opens the search for the file's SHA-256 checksum in the browser. Nothing is uploaded. The checksum of every download is written to the log.
+- The safety check only looks for obvious warning signs and is not a virus scanner. "Nothing found" does not mean "safe".
+
 ## [0.3.0] – 2026-12-14
 
 ### Added
@@ -67,7 +75,8 @@ First version.
 - "Liquid glass" UI, custom app icon.
 - Installers: AppImage, .rpm, .deb (Linux) and setup/MSI (Windows), built with GitHub Actions.
 
-[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.1.1...v0.2.0

@@ -133,9 +133,37 @@ fn place(src: &Path, dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-/// Installiert eine heruntergeladene Datei in den Mod-Ordner.
-/// Gibt die Dateinamen zurück, die jetzt im Mod-Ordner liegen.
+/// Ergebnis eines Installationsversuchs
+#[derive(Debug, PartialEq)]
+pub enum Install {
+    /// Dateinamen, die jetzt im Mod-Ordner liegen
+    Done(Vec<String>),
+    /// Nicht installiert: Die Zip enthält Programme/Skripte fürs Betriebssystem. Die Datei bleibt liegen.
+    Blocked(Vec<String>),
+}
+
+/// Installiert eine heruntergeladene Datei in den Mod-Ordner (alter Weg, Sperre wird zum Fehler).
 pub fn install_file(downloaded: &Path, mods_folder: &Path, suggested_name: &str) -> Result<Vec<String>, String> {
+    match install_file_checked(downloaded, mods_folder, suggested_name, false)? {
+        Install::Done(f) => Ok(f),
+        Install::Blocked(list) => Err(blocked_message(&list)),
+    }
+}
+
+pub fn blocked_message(list: &[String]) -> String {
+    let shown: Vec<&str> = list.iter().take(5).map(String::as_str).collect();
+    format!(
+        "{} {}{}",
+        t("Nicht installiert: Der Mod enthält Programme oder Skripte fürs Betriebssystem, die ein BeamNG-Mod nie braucht:", "Not installed: the mod contains programs or scripts for the operating system that a BeamNG mod never needs:"),
+        shown.join(", "),
+        if list.len() > 5 { " …" } else { "" }
+    )
+}
+
+/// Installiert eine heruntergeladene Datei in den Mod-Ordner, vorher Sicherheitsprüfung.
+/// `force` installiert trotz gefundener Programme (Nutzer hat bestätigt). Pfad-Tricks und Zip-Bomben
+/// werden immer abgelehnt.
+pub fn install_file_checked(downloaded: &Path, mods_folder: &Path, suggested_name: &str, force: bool) -> Result<Install, String> {
     if !is_zip(downloaded) {
         let msg = if crate::i18n::is_en() {
             format!("“{suggested_name}” is not a zip file. BeamNG only loads .zip mods, the file is at {}", downloaded.display())
@@ -145,31 +173,59 @@ pub fn install_file(downloaded: &Path, mods_folder: &Path, suggested_name: &str)
         return Err(msg);
     }
     fs::create_dir_all(mods_folder).map_err(|e| e.to_string())?;
+    let outer = crate::security::scan_zip(downloaded)?;
+    // Kandidaten: die Datei selbst oder die inneren Zips (vorher ausgepackt, damit auch die geprüft werden)
+    let mut staged: Vec<(PathBuf, String)> = vec![];
+    let cleanup = |staged: &[(PathBuf, String)]| {
+        for (p, _) in staged {
+            let _ = fs::remove_file(p);
+        }
+    };
+    let mut executables = outer.executables.clone();
     if let Some(inner) = inner_zips(downloaded) {
-        let mut zip = zip::ZipArchive::new(fs::File::open(downloaded).map_err(|e| e.to_string())?)
-            .map_err(|e| e.to_string())?;
-        let mut out = vec![];
+        let mut zip = zip::ZipArchive::new(fs::File::open(downloaded).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
         for name in inner {
             let file_name = safe_file_name(&name);
             let tmp = mods_folder.join(format!(".{file_name}.part"));
-            {
+            let res = (|| -> Result<(), String> {
                 let mut entry = zip.by_name(&name).map_err(|e| e.to_string())?;
                 let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
                 std::io::copy(&mut entry, &mut f).map_err(|e| e.to_string())?;
-                f.flush().map_err(|e| e.to_string())?;
+                f.flush().map_err(|e| e.to_string())
+            })();
+            staged.push((tmp.clone(), file_name.clone()));
+            if let Err(e) = res {
+                cleanup(&staged);
+                return Err(e);
             }
-            place(&tmp, &mods_folder.join(&file_name))?;
-            out.push(file_name);
+            match crate::security::scan_zip(&tmp) {
+                Ok(s) => executables.extend(s.executables.into_iter().map(|e| format!("{file_name}/{e}"))),
+                Err(e) => {
+                    cleanup(&staged);
+                    return Err(e);
+                }
+            }
         }
-        let _ = fs::remove_file(downloaded);
-        return Ok(out);
     }
-    let mut file_name = safe_file_name(suggested_name);
-    if !file_name.to_lowercase().ends_with(".zip") {
-        file_name.push_str(".zip");
+    if !executables.is_empty() && !force {
+        cleanup(&staged);
+        return Ok(Install::Blocked(executables));
     }
-    place(downloaded, &mods_folder.join(&file_name))?;
-    Ok(vec![file_name])
+    if staged.is_empty() {
+        let mut file_name = safe_file_name(suggested_name);
+        if !file_name.to_lowercase().ends_with(".zip") {
+            file_name.push_str(".zip");
+        }
+        place(downloaded, &mods_folder.join(&file_name))?;
+        return Ok(Install::Done(vec![file_name]));
+    }
+    let mut out = vec![];
+    for (tmp, file_name) in &staged {
+        place(tmp, &mods_folder.join(file_name))?;
+        out.push(file_name.clone());
+    }
+    let _ = fs::remove_file(downloaded);
+    Ok(Install::Done(out))
 }
 
 pub(crate) fn copy_dir(from: &Path, to: &Path) -> std::io::Result<()> {
@@ -460,6 +516,21 @@ mod tests {
         let outer = t.path().join("outer.zip");
         make_zip(&outer, &[("real_mod.zip", &fs::read(&inner).unwrap()), ("readme.txt", b"hi")]);
         assert_eq!(install_file(&outer, &mods, "pack.zip").unwrap(), vec!["real_mod.zip"]);
+
+        // Programme im Mod: erst gesperrt, Datei bleibt liegen; mit Bestätigung installiert
+        let bad = t.path().join("bad.download");
+        {
+            let mut w = zip::ZipWriter::new(fs::File::create(&bad).unwrap());
+            w.start_file("vehicles/x/a.jbeam", zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(b"{}").unwrap();
+            w.start_file("cheat.exe", zip::write::SimpleFileOptions::default()).unwrap();
+            w.write_all(b"MZ").unwrap();
+            w.finish().unwrap();
+        }
+        assert_eq!(install_file_checked(&bad, &mods, "bad.zip", false).unwrap(), Install::Blocked(vec!["cheat.exe".into()]));
+        assert!(bad.exists() && !mods.join("bad.zip").exists());
+        assert!(install_file(&bad, &mods, "bad.zip").is_err());
+        assert_eq!(install_file_checked(&bad, &mods, "bad.zip", true).unwrap(), Install::Done(vec!["bad.zip".into()]));
         assert!(is_zip(&mods.join("real_mod.zip")));
         assert!(!mods.join("pack.zip").exists());
     }

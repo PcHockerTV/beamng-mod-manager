@@ -11,6 +11,7 @@
     getProfiles, switchProfile, createProfile, renameProfile, deleteProfile, assignProfile, relPath, type InstallProfiles, type Profile,
     findProblems, getIgnored, setIgnored, type Problem,
     logMessage, openLogFolder,
+    getQuarantine, resolveQuarantine, onQuarantineChanged, virusTotal, virusTotalHash, type Quarantined,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
   import { t, hasKey, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
@@ -136,6 +137,40 @@
     }
   }
 
+  // ---- Sicherheit: gesperrte Mods ----
+  type Warn = { name: string; executables: string[]; sha256?: string; dl?: number; zipPath?: string };
+  let quarantine = $state<Quarantined[]>([]);
+  let zipWarn = $state<Warn | null>(null);
+  let warnBusy = $state(false);
+  let warn = $derived<Warn | null>(zipWarn ?? (quarantine[0] ? { ...quarantine[0], dl: quarantine[0].id } : null));
+  async function loadQuarantine() {
+    quarantine = await getQuarantine().catch(() => []);
+  }
+  async function decide(install: boolean) {
+    const w = warn;
+    if (!w || warnBusy) return;
+    warnBusy = true;
+    try {
+      if (w.dl !== undefined) {
+        await resolveQuarantine(w.dl, install);
+        await loadQuarantine();
+      } else {
+        zipWarn = null;
+        if (install && w.zipPath) {
+          const r = await installFromFile(effectiveTargets, w.zipPath, true);
+          if (r?.files.length) {
+            showToast(t("installed", { files: r.files.join(", ") }));
+            await refresh();
+          }
+        }
+      }
+    } catch (e) {
+      fail(e);
+    } finally {
+      warnBusy = false;
+    }
+  }
+
   // ---- Probleme und Ignorieren ----
   let problems = $state<Problem[]>([]);
   let ignored = $state<string[]>([]);
@@ -166,7 +201,7 @@
   }
   let showDownloads = $state(false);
   let dlRunning = $derived(downloads.filter((d) => d.status === "running").length);
-  let dlErrors = $derived(downloads.filter((d) => d.status === "error").length);
+  let dlErrors = $derived(downloads.filter((d) => d.status === "error" || d.status === "blocked").length);
   async function loadDownloads() {
     downloads = await getDownloads().catch(() => []);
   }
@@ -473,9 +508,11 @@
   async function installZip() {
     if (!selected) return;
     try {
-      const files = await installFromFile(effectiveTargets);
-      if (files) {
-        showToast(t("installed", { files: files.join(", ") }));
+      const r = await installFromFile(effectiveTargets);
+      if (r?.blocked.length) {
+        zipWarn = { name: r.path.split(/[\\/]/).pop() ?? r.path, executables: r.blocked, zipPath: r.path };
+      } else if (r) {
+        showToast(t("installed", { files: r.files.join(", ") }));
         await refresh();
       }
     } catch (e) {
@@ -562,6 +599,9 @@
     onProgress((p) => (progress = p)).then((u) => (unlistenProgress = u));
     onBookmarksChanged(() => showWeb && loadBookmarks()).then((u) => (unlistenMarks = u));
     let unlistenDl = () => {};
+    let unlistenQ = () => {};
+    loadQuarantine();
+    onQuarantineChanged(loadQuarantine).then((u) => (unlistenQ = u));
     loadDownloads();
     onDownloadsChanged(loadDownloads).then((u) => (unlistenDl = u));
     onStoreEvents(
@@ -571,7 +611,7 @@
       },
       (msg) => showToast(msg),
     ).then((u) => (unlisten = u));
-    return () => (clearInterval(timer), unlisten(), unlistenProgress(), unlistenMarks(), unlistenDl(), window.removeEventListener("error", onErr), window.removeEventListener("unhandledrejection", onRej));
+    return () => (clearInterval(timer), unlisten(), unlistenProgress(), unlistenMarks(), unlistenDl(), unlistenQ(), window.removeEventListener("error", onErr), window.removeEventListener("unhandledrejection", onRej));
   });
 </script>
 
@@ -824,7 +864,7 @@
             {#each shownProblems as p (p.key)}
               {@const ig = ignored.includes(p.key)}
               <div class="row problem-row" class:ignored={ig}>
-                <span class="ic">⚠</span>
+                <span class="ic" class:danger-ic={p.kind === "executables" || p.kind === "unsafe_zip"}>{p.kind === "lua_suspicious" ? "ℹ" : p.kind === "executables" || p.kind === "unsafe_zip" ? "⛔" : "⚠"}</span>
                 <span class="txt">
                   <span class="name">{problemTitle(p)}</span>
                   <span class="msg">{problemText(p)}</span>
@@ -851,6 +891,9 @@
               </details>
             {/each}
           {/if}
+        {/if}
+        {#if !checkingConflicts && problems.some((p) => ["executables", "unsafe_zip", "lua_suspicious"].includes(p.kind))}
+          <p class="muted small sec-note">{t("securityNote")}</p>
         {/if}
         {#if !checkingConflicts && ignoredCount}
           <button class="ghost show-ignored" onclick={() => (showIgnored = !showIgnored)}>{showIgnored ? t("hideIgnored") : t("showIgnored", { n: ignoredCount })}</button>
@@ -882,6 +925,9 @@
     {/if}
     {#if installs.length > 1}
       <button role="menuitem" onclick={() => menuAction((mod) => (copySource = mod))}>{t("copyTo")}</button>
+    {/if}
+    {#if inTauri && m.fileName.toLowerCase().endsWith(".zip")}
+      <button role="menuitem" onclick={() => menuAction((mod) => virusTotal(mod.path).catch(fail))}>{t("vtCheck")}</button>
     {/if}
     {#if profiles && modRel(m)}
       <button role="menuitem" onclick={() => menuAction((mod) => (profileFor = mod))}>{t("inProfiles")}</button>
@@ -990,10 +1036,10 @@
         <ul class="dl-list">
           {#each [...downloads].reverse() as d (d.id)}
             <li class={d.status}>
-              <span class="ic">{d.status === "ok" ? "✓" : d.status === "error" ? "✕" : "…"}</span>
+              <span class="ic">{d.status === "ok" ? "✓" : d.status === "error" ? "✕" : d.status === "blocked" ? "⛔" : "…"}</span>
               <span class="txt">
                 <span class="nm" title={d.name}>{d.name}</span>
-                <span class="msg">{d.status === "running" ? t("dlBusy") : d.message}</span>
+                <span class="msg">{d.status === "running" ? t("dlBusy") : d.status === "blocked" ? t("dlBlocked") : d.message}</span>
               </span>
             </li>
           {/each}
@@ -1077,6 +1123,28 @@
         {/each}
       </div>
       <div class="modal-actions"><button class="primary" onclick={() => (profileFor = null)}>{t("close")}</button></div>
+    </div>
+  </div>
+{/if}
+
+{#if warn}
+  <div class="modal-bg warn-bg" role="presentation">
+    <div class="glass modal warn-modal" role="alertdialog" aria-modal="true" tabindex="-1">
+      <h3>⛔ {t("warnTitle", { name: warn.name })}</h3>
+      <p class="muted">{t("warnText")}</p>
+      <ul class="del-list exe-list">
+        {#each warn.executables.slice(0, 10) as f}<li><code>{f}</code></li>{/each}
+        {#if warn.executables.length > 10}<li class="muted">{t("andMore", { n: warn.executables.length - 10 })}</li>{/if}
+      </ul>
+      {#if warn.sha256}
+        <p class="muted small">
+          <button class="link" onclick={() => warn?.sha256 && virusTotalHash(warn.sha256).catch(fail)}>{t("vtCheck")}</button> · {t("vtHint")}
+        </p>
+      {/if}
+      <div class="modal-actions">
+        <button class="ghost danger-text" disabled={warnBusy} onclick={() => decide(true)}>{t("warnInstall")}</button>
+        <button class="primary" disabled={warnBusy} onclick={() => decide(false)}>{t("warnDiscard")}</button>
+      </div>
     </div>
   </div>
 {/if}
@@ -1254,6 +1322,11 @@
   .conflict summary .small-btn { margin-left: 8px; }
   .show-ignored { margin: 12px auto 4px; display: block; }
   .conflict-tag.problem { background: rgba(255, 215, 106, 0.25); color: #ffe6a3; }
+  .danger-ic { color: #ff8a7a !important; }
+  .sec-note { margin: 14px 6px 0; }
+  .warn-bg { z-index: 30; }
+  .warn-modal { border-color: rgba(255, 138, 122, 0.6); width: min(480px, 92vw); }
+  .exe-list code { font-size: 0.8rem; }
   .dl-btn.bad { border-color: rgba(255, 138, 122, 0.6); }
   .dl-btn b { color: #ffb3a8; font-weight: 600; }
   .dl-list { list-style: none; margin: 14px 0 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 320px; overflow: auto; }

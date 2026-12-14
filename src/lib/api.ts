@@ -129,7 +129,7 @@ export async function onBookmarksChanged(cb: () => void): Promise<() => void> {
   const { listen } = await import("@tauri-apps/api/event");
   return listen("bookmarks-changed", () => cb());
 }
-export interface DownloadEntry { id: number; name: string; status: "running" | "ok" | "error"; message: string; startedAt: number }
+export interface DownloadEntry { id: number; name: string; status: "running" | "ok" | "error" | "blocked"; message: string; startedAt: number }
 export async function getDownloads(): Promise<DownloadEntry[]> {
   if (!inTauri) return [
     { id: 1, name: "drift_park.zip", status: "ok", message: "drift_park.zip", startedAt: 0 },
@@ -183,11 +183,16 @@ export async function updateMod(modsFolder: string, fileName: string): Promise<s
   if (!inTauri) return [fileName];
   return invoke("update_mod", { modsFolder, fileName });
 }
-export async function installFromFile(modsFolders: string[]): Promise<string[] | null> {
-  const { open } = await import("@tauri-apps/plugin-dialog");
-  const path = await open({ title: t("chooseZip"), filters: [{ name: "Zip", extensions: ["zip"] }] });
-  if (typeof path !== "string") return null;
-  return invoke("install_from_file", { modsFolders, path });
+export interface InstallResult { files: string[]; blocked: string[]; path: string }
+export async function installFromFile(modsFolders: string[], path?: string, force = false): Promise<InstallResult | null> {
+  if (!path) {
+    const { open } = await import("@tauri-apps/plugin-dialog");
+    const p = await open({ title: t("chooseZip"), filters: [{ name: "Zip", extensions: ["zip"] }] });
+    if (typeof p !== "string") return null;
+    path = p;
+  }
+  const r: Omit<InstallResult, "path"> = await invoke("install_from_file", { modsFolders, path, force });
+  return { ...r, path };
 }
 export async function onStoreEvents(installed: (e: StoreEvent) => void, progress: (msg: string) => void): Promise<() => void> {
   if (!inTauri) return () => {};
@@ -294,6 +299,7 @@ export async function findProblems(modsFolder: string): Promise<Problem[]> {
   if (!inTauri) return [
     { key: "vehicle_missing_info:my_wip_car:my_wip_car", modName: "my_wip_car", fileName: "my_wip_car", kind: "vehicle_missing_info", items: ["my_wip_car"] },
     { key: "extra_folder:old_pack.zip:old_pack", modName: "old_pack", fileName: "old_pack.zip", kind: "extra_folder", items: ["old_pack"] },
+    { key: "lua_suspicious:etk_k_turbo_kit.zip:x", modName: "etk_k_turbo_kit", fileName: "etk_k_turbo_kit.zip", kind: "lua_suspicious", items: ["lua/ge/extensions/turbo.lua:12 (URL)"] },
   ];
   return invoke("find_problems", { modsFolder });
 }
@@ -312,4 +318,27 @@ export function logMessage(level: "info" | "warn" | "error", message: string): v
 }
 export async function openLogFolder(): Promise<void> {
   if (inTauri) await invoke("open_log_folder");
+}
+
+// ---- Sicherheit ----
+export interface Quarantined { id: number; name: string; executables: string[]; sha256: string }
+let demoQuarantine: Quarantined[] = [{ id: 4, name: "free_paid_car_pack.zip", executables: ["setup.exe", "tools/patch.bat"], sha256: "0".repeat(64) }];
+export async function getQuarantine(): Promise<Quarantined[]> {
+  return inTauri ? invoke("get_quarantine") : [...demoQuarantine];
+}
+export async function resolveQuarantine(id: number, install: boolean): Promise<void> {
+  if (!inTauri) return void (demoQuarantine = demoQuarantine.filter((q) => q.id !== id));
+  return invoke("resolve_quarantine", { id, install });
+}
+export async function onQuarantineChanged(cb: () => void): Promise<() => void> {
+  if (!inTauri) return () => {};
+  const { listen } = await import("@tauri-apps/api/event");
+  return listen("quarantine-changed", () => cb());
+}
+export async function virusTotal(path: string): Promise<void> {
+  if (inTauri) await invoke("virustotal", { path });
+}
+export async function virusTotalHash(hash: string): Promise<void> {
+  if (inTauri) await invoke("virustotal_hash", { hash });
+  else window.open(`https://www.virustotal.com/gui/file/${hash}`);
 }

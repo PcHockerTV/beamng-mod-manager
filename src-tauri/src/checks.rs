@@ -32,9 +32,22 @@ impl Problem {
 const CONTENT_DIRS: &[&str] =
     &["vehicles", "levels", "art", "lua", "scripts", "ui", "settings", "gameplay", "core", "campaigns", "shaders", "locales", "trackeditor", "flowgraphs"];
 const MAX_JBEAM: u64 = 4 * 1024 * 1024;
+const MAX_LUA: u64 = 1024 * 1024;
+const MAX_LUA_HINTS: usize = 8;
+
+fn add_lua(lua: &mut Vec<String>, rel: &str, code: &str) {
+    for (line, what) in crate::security::lua_hints(code) {
+        if lua.len() >= MAX_LUA_HINTS {
+            return;
+        }
+        lua.push(format!("{rel}:{line} ({what})"));
+    }
+}
 
 struct Content {
     files: Vec<String>,
+    /// Auffällige Stellen in Lua-Dateien: "pfad:zeile (grund)"
+    lua: Vec<String>,
     /// Fahrzeuge mit einem Hauptteil (`"slotType": "main"`), also echte neue Fahrzeuge
     main_vehicles: BTreeSet<String>,
 }
@@ -51,16 +64,23 @@ fn vehicle_of(path: &str) -> Option<String> {
 
 fn read_content(path: &Path) -> Option<Content> {
     let mut files = vec![];
+    let mut lua = vec![];
     let mut main_vehicles = BTreeSet::new();
     if path.is_dir() {
-        fn walk(base: &Path, dir: &Path, files: &mut Vec<String>, mains: &mut BTreeSet<String>) {
+        fn walk(base: &Path, dir: &Path, files: &mut Vec<String>, mains: &mut BTreeSet<String>, lua: &mut Vec<String>) {
             let Ok(rd) = fs::read_dir(dir) else { return };
             for e in rd.flatten() {
                 let p = e.path();
                 if p.is_dir() {
-                    walk(base, &p, files, mains);
+                    walk(base, &p, files, mains, lua);
                 } else if let Ok(rel) = p.strip_prefix(base) {
                     let rel = rel.to_string_lossy().replace('\\', "/").to_lowercase();
+                    if rel.ends_with(".lua")
+                        && e.metadata().map(|m| m.len() <= MAX_LUA).unwrap_or(false)
+                        && let Ok(code) = fs::read_to_string(&p)
+                    {
+                        add_lua(lua, &rel, &code);
+                    }
                     if rel.ends_with(".jbeam")
                         && e.metadata().map(|m| m.len() <= MAX_JBEAM).unwrap_or(false)
                         && let Some(v) = vehicle_of(&rel)
@@ -72,8 +92,8 @@ fn read_content(path: &Path) -> Option<Content> {
                 }
             }
         }
-        walk(path, path, &mut files, &mut main_vehicles);
-        return Some(Content { files, main_vehicles });
+        walk(path, path, &mut files, &mut main_vehicles, &mut lua);
+        return Some(Content { files, lua, main_vehicles });
     }
     let mut zip = zip::ZipArchive::new(fs::File::open(path).ok()?).ok()?;
     for i in 0..zip.len() {
@@ -82,7 +102,12 @@ fn read_content(path: &Path) -> Option<Content> {
             continue;
         }
         let Ok(name) = entry.name().map(|n| n.replace('\\', "/").trim_start_matches('/').to_lowercase()) else { continue };
-        if name.ends_with(".jbeam") && entry.size() <= MAX_JBEAM
+        if name.ends_with(".lua") && entry.size() <= MAX_LUA && lua.len() < MAX_LUA_HINTS {
+            let mut s = String::new();
+            if entry.read_to_string(&mut s).is_ok() {
+                add_lua(&mut lua, &name, &s);
+            }
+        } else if name.ends_with(".jbeam") && entry.size() <= MAX_JBEAM
             && let Some(v) = vehicle_of(&name)
             && !main_vehicles.contains(&v)
         {
@@ -93,7 +118,7 @@ fn read_content(path: &Path) -> Option<Content> {
         }
         files.push(name);
     }
-    Some(Content { files, main_vehicles })
+    Some(Content { files, lua, main_vehicles })
 }
 
 fn top_dirs(files: &[String]) -> BTreeSet<String> {
@@ -106,9 +131,25 @@ fn check_mod(m: &ModInfo) -> Vec<Problem> {
     if c.files.is_empty() {
         return vec![p("empty", vec![])];
     }
+    // Sicherheit zuerst: Programme fürs Betriebssystem, Pfad-Tricks, auffälliges Lua
+    let mut out = vec![];
+    if m.path.is_file() {
+        match crate::security::scan_zip(&m.path) {
+            Ok(s) if !s.executables.is_empty() => out.push(p("executables", s.executables.into_iter().take(10).collect())),
+            Ok(_) => {}
+            Err(_) => out.push(p("unsafe_zip", vec![])),
+        }
+    } else {
+        let ex: Vec<String> = c.files.iter().filter(|f| crate::security::is_exec_name(f)).take(10).cloned().collect();
+        if !ex.is_empty() {
+            out.push(p("executables", ex));
+        }
+    }
+    if !c.lua.is_empty() {
+        out.push(p("lua_suspicious", c.lua.clone()));
+    }
     let tops = top_dirs(&c.files);
     let has_content = tops.iter().any(|d| CONTENT_DIRS.contains(&d.as_str()));
-    let mut out = vec![];
     if !has_content {
         let zips: Vec<String> = c.files.iter().filter(|f| f.ends_with(".zip")).map(|f| f.rsplit('/').next().unwrap_or(f).to_string()).collect();
         // Eine Ebene zu tief verpackt? (meinmod/vehicles/… statt vehicles/…)
@@ -245,6 +286,7 @@ mod tests {
         make_zip(&m.join("map2.zip"), &[("levels/m2/terrain.ter", "x"), ("levels/m2/main.level.json", "{}")]);
         make_zip(&m.join("prefab_addon.zip"), &[("levels/italy/prefabs/x.prefab", "x")]);
         fs::write(m.join("broken.zip"), b"not a zip").unwrap();
+        make_zip(&m.join("sus.zip"), &[("lua/ge/extensions/x.lua", "local a = 1\nos.execute('del')\n"), ("vehicles/pickup/a.pc", "{}"), ("tool.exe", "MZ")]);
         fs::write(m.join("pack.rar"), b"x").unwrap();
         fs::create_dir_all(m.join("extracted_mod/vehicles")).unwrap();
         fs::create_dir_all(m.join("repo")).unwrap();
@@ -263,6 +305,11 @@ mod tests {
         assert_eq!(k("map2.zip"), vec![("level_missing_info".into(), vec!["m2".into()])]);
         assert!(k("prefab_addon.zip").is_empty(), "Erweiterungen vorhandener Karten sind ok");
         assert_eq!(k("broken.zip"), vec![("unreadable".into(), vec![])]);
+        assert_eq!(
+            k("sus.zip"),
+            vec![("executables".into(), vec!["tool.exe".into()]), ("lua_suspicious".into(), vec!["lua/ge/extensions/x.lua:2 (os.execute)".into()])]
+        );
+        assert!(k("good_car.zip").is_empty());
         assert_eq!(k("pack.rar"), vec![("not_zip".into(), vec![])]);
         assert_eq!(k("extracted_mod"), vec![("stray_folder".into(), vec![])]);
         assert!(p.iter().all(|x| x.file_name != "repo"));

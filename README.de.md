@@ -32,6 +32,7 @@ Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils
 - **Mods finden:** beamng.com oder eine eigene Adresse im eingebauten Browser, Downloads landen direkt im Mod-Ordner. Lesezeichen und Download-Verlauf inklusive.
 - **Updates** für Mods von beamng.com, **Zip-Datei installieren** von der Festplatte.
 - **Installationsziel:** Linux nativ, Proton oder beide. Mods lassen sich zwischen Installationen kopieren.
+- **Sicherheitsprüfung:** Mods mit Programmen oder Skripten fürs Betriebssystem werden nicht ohne Nachfrage installiert (kein Virenscanner, siehe unten).
 - **Backup:** alle Mods samt Aktiv-Status exportieren und wieder einspielen.
 - **Anzeigenamen**, **Liste oder Kacheln** mit Vorschaubildern, Oberfläche auf **Deutsch und Englisch**.
 
@@ -116,6 +117,20 @@ aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solan
   wissen, wer anfragt und wie sie uns erreichen.
 - Es werden keine Logins, Captchas oder Bezahlschranken umgangen und keine Daten gesammelt.
 - Bitte lade Mods nur dort, wo ihre Ersteller sie selbst veröffentlicht haben.
+
+## Sicherheitsprüfung
+
+**Das ist kein Virenscanner.** Die App sucht nur nach offensichtlichen Warnzeichen, „nichts gefunden“ heißt nicht „sicher“.
+Mods am besten nur von der Seite ihrer Ersteller laden.
+
+- **Vor dem Installieren:** Mods mit Programmen oder Skripten fürs Betriebssystem (.exe, .dll, .bat, .ps1, .sh …, auch
+  getarnt als andere Dateiart) werden nicht automatisch installiert. Es kommt eine Warnung, du entscheidest: „Trotzdem
+  installieren“ oder „Verwerfen“. Zips mit Pfaden, die aus dem Mod-Ordner ausbrechen würden, und Zip-Bomben werden immer abgelehnt.
+- **Installierte Mods:** „Konflikte & Probleme“ zeigt Mods mit solchen Dateien und Hinweise auf Lua-Code mit Funktionen,
+  die Mods selten brauchen (`os.execute`, `io.popen`, `ffi`, verschleierter Code, Web-Adressen). Das kann legitim sein
+  und lässt sich ignorieren.
+- **VirusTotal:** „⋯“ → „Bei VirusTotal nachsehen“ öffnet die Suche nach der SHA-256-Prüfsumme der Datei. Hochgeladen wird
+  nichts. Die Prüfsumme jedes Downloads steht außerdem im Log.
 
 ## Logs und Fehlerberichte
 

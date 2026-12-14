@@ -8,6 +8,7 @@ mod i18n;
 mod manage;
 mod mods;
 mod profiles;
+mod security;
 mod store;
 mod thumbs;
 
@@ -38,6 +39,8 @@ pub(crate) struct AppState {
     pub downloads: Mutex<Vec<browser::DownloadEntry>>,
     /// Profile und Ignorier-Liste nur nacheinander anfassen
     pub profile_lock: Mutex<()>,
+    /// Gesperrte Downloads (enthalten Programme), warten auf Entscheidung
+    pub quarantine: Mutex<Vec<browser::Quarantined>>,
 }
 
 #[derive(Clone, Serialize)]
@@ -239,12 +242,20 @@ fn get_meta(app: tauri::AppHandle, mods_folder: String) -> Result<HashMap<String
 
 /// Eine Zip-Datei von der Platte installieren (z.B. wenn der Browser-Download nicht klappt).
 #[tauri::command]
-fn install_from_file(mods_folders: Vec<String>, path: String) -> Result<Vec<String>, String> {
-    let what = format!("Zip installieren {path} -> {}", mods_folders.join(", "));
-    logged(what, install_from_file_inner(mods_folders, path))
+fn install_from_file(mods_folders: Vec<String>, path: String, force: Option<bool>) -> Result<InstallResult, String> {
+    let what = format!("Zip installieren {path} -> {} (trotz Warnung: {})", mods_folders.join(", "), force.unwrap_or(false));
+    logged(what, install_from_file_inner(mods_folders, path, force.unwrap_or(false)))
 }
 
-fn install_from_file_inner(mods_folders: Vec<String>, path: String) -> Result<Vec<String>, String> {
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct InstallResult {
+    files: Vec<String>,
+    /// Gesperrt: gefundene Programme/Skripte (dann ist nichts installiert)
+    blocked: Vec<String>,
+}
+
+fn install_from_file_inner(mods_folders: Vec<String>, path: String, force: bool) -> Result<InstallResult, String> {
     let src = PathBuf::from(&path);
     let name = src.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let folders: Vec<PathBuf> = mods_folders.into_iter().map(PathBuf::from).collect();
@@ -252,15 +263,66 @@ fn install_from_file_inner(mods_folders: Vec<String>, path: String) -> Result<Ve
     // Kopie, damit die Originaldatei des Nutzers liegen bleibt
     let tmp = std::env::temp_dir().join(format!("bmm-{}-{name}", store::now()));
     std::fs::copy(&src, &tmp).map_err(|e| format!("{}: {e}", i18n::t("Datei nicht lesbar", "File not readable")))?;
-    let res = store::install_file(&tmp, first, &name);
+    if let Ok(h) = security::sha256_file(&tmp) {
+        log::info!("{name}: SHA-256 {h}");
+    }
+    let res = store::install_file_checked(&tmp, first, &name, force);
     let _ = std::fs::remove_file(&tmp);
-    let files = res?;
+    let files = match res? {
+        store::Install::Done(f) => f,
+        store::Install::Blocked(blocked) => {
+            log::warn!("{name}: gesperrt, enthält {}", blocked.join(", "));
+            return Ok(InstallResult { files: vec![], blocked });
+        }
+    };
     for other in &folders[1..] {
         for f in &files {
             store::copy_mod(&first.join(f), other)?;
         }
     }
-    Ok(files)
+    Ok(InstallResult { files, blocked: vec![] })
+}
+
+#[tauri::command]
+fn get_quarantine(app: tauri::AppHandle) -> Vec<browser::Quarantined> {
+    app.state::<AppState>().quarantine.lock().unwrap().clone()
+}
+
+#[tauri::command]
+async fn resolve_quarantine(app: tauri::AppHandle, id: u64, install: bool) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || browser::resolve_quarantine(&app, id, install))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// VirusTotal-Suche für eine schon bekannte Prüfsumme öffnen (gesperrte Downloads).
+#[tauri::command]
+async fn virustotal_hash(hash: String) -> Result<(), String> {
+    if hash.len() != 64 || !hash.chars().all(|c| c.is_ascii_hexdigit()) {
+        return Err(i18n::t("Ungültige Prüfsumme.", "Invalid checksum.").into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        tauri_plugin_opener::open_url(format!("https://www.virustotal.com/gui/file/{hash}"), None::<&str>).map_err(|e| e.to_string())
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+/// Prüfsumme berechnen und die Suche bei VirusTotal im Browser öffnen (es wird nichts hochgeladen).
+#[tauri::command]
+async fn virustotal(path: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let p = PathBuf::from(&path);
+        if !p.is_file() {
+            return Err(i18n::t("Geht nur für Zip-Dateien, nicht für entpackte Ordner.", "Only works for zip files, not unpacked folders.").into());
+        }
+        let h = security::sha256_file(&p)?;
+        log::info!("VirusTotal-Suche {path}: {h}");
+        tauri_plugin_opener::open_url(format!("https://www.virustotal.com/gui/file/{h}"), None::<&str>).map_err(|e| e.to_string())?;
+        Ok(h)
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// Mod in eine andere Installation kopieren (inkl. Herkunfts-Notiz).
@@ -717,6 +779,10 @@ pub fn run() {
             open_store,
             set_language,
             log_message,
+            get_quarantine,
+            resolve_quarantine,
+            virustotal,
+            virustotal_hash,
             open_log_folder,
             get_profiles,
             switch_profile,

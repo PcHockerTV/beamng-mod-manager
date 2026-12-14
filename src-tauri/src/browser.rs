@@ -36,6 +36,26 @@ pub enum DlStatus {
     Running,
     Ok,
     Error,
+    /// Wartet auf Entscheidung: enthält Programme fürs Betriebssystem
+    Blocked,
+}
+
+/// Gesperrter Download, der auf "Trotzdem installieren" oder "Verwerfen" wartet.
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Quarantined {
+    pub id: u64,
+    pub name: String,
+    pub executables: Vec<String>,
+    pub sha256: String,
+    #[serde(skip)]
+    pub file: PathBuf,
+    #[serde(skip)]
+    pub req_url: Option<Url>,
+    #[serde(skip)]
+    pub page: Option<Url>,
+    #[serde(skip)]
+    pub mods_folders: Vec<PathBuf>,
 }
 
 /// Ein Eintrag im Download-Verlauf dieser Sitzung.
@@ -84,6 +104,7 @@ fn dl_start(app: &AppHandle, name: String) -> u64 {
 
 fn dl_finish(app: &AppHandle, id: u64, status: DlStatus, name: Option<String>, message: String) {
     match status {
+        DlStatus::Blocked => log::warn!("Download #{id} gesperrt ({}): {message}", name.as_deref().unwrap_or("?")),
         DlStatus::Error => log::warn!("Download #{id} fehlgeschlagen ({}): {message}", name.as_deref().unwrap_or("?")),
         _ => log::info!("Download #{id} installiert: {message}"),
     }
@@ -150,7 +171,7 @@ fn toolbar_js() -> String {
     bar.appendChild(btn('BeamNG', L.repo, function () {{ go('{beamng}'); }}));
     bar.appendChild(btn(marked() ? '★' : '☆', L.bookmarks, function () {{ open = open === 'bm' ? false : 'bm'; render(); }}, open === 'bm' ? 'on' : ''));
     var busy = D.filter(function (d) {{ return d.status === 'running'; }}).length;
-    var bad = D.filter(function (d) {{ return d.status === 'error'; }}).length;
+    var bad = D.filter(function (d) {{ return d.status === 'error' || d.status === 'blocked'; }}).length;
     var dl = btn('⬇' + (D.length ? ' ' + (busy ? busy + '…' : D.length) : ''), L.downloads, function () {{ open = open === 'dl' ? false : 'dl'; render(); }},
       (open === 'dl' ? 'on ' : '') + (bad ? 'bad' : busy ? 'busy' : ''));
     bar.appendChild(dl);
@@ -173,7 +194,7 @@ fn toolbar_js() -> String {
       if (!D.length) menu.appendChild(el('span', 'none', L.noDownloads));
       D.slice().reverse().forEach(function (d) {{
         var row = el('div', 'dl ' + d.status);
-        row.appendChild(el('span', 'ic', d.status === 'ok' ? '✓' : d.status === 'error' ? '✕' : '…'));
+        row.appendChild(el('span', 'ic', d.status === 'ok' ? '✓' : d.status === 'error' ? '✕' : d.status === 'blocked' ? '⛔' : '…'));
         var txt = el('div', 'txt');
         txt.appendChild(el('span', 'nm', d.name));
         txt.appendChild(el('span', 'msg', d.status === 'running' ? L.running : d.message));
@@ -222,11 +243,11 @@ fn toolbar_js() -> String {
       #__bmm_menu .dl{{display:flex;gap:10px;align-items:flex-start;padding:7px 12px;color:#f4f6fb}}
       #__bmm_menu .dl .ic{{width:14px;flex:none;text-align:center}}
       #__bmm_menu .dl.ok .ic{{color:#4ee6a5}}
-      #__bmm_menu .dl.error .ic{{color:#ff8a7a}}
+      #__bmm_menu .dl.error .ic,#__bmm_menu .dl.blocked .ic{{color:#ff8a7a}}
       #__bmm_menu .dl .txt{{display:flex;flex-direction:column;min-width:0}}
       #__bmm_menu .dl .nm{{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}
       #__bmm_menu .dl .msg{{font-size:11px;color:rgba(244,246,251,.6);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}}
-      #__bmm_menu .dl.error .msg{{color:#ffb3a8}}
+      #__bmm_menu .dl.error .msg,#__bmm_menu .dl.blocked .msg{{color:#ffb3a8}}
       #__bmm_bar .busy{{background:rgba(120,160,255,.35)}}
       #__bmm_bar .bad{{background:rgba(255,138,122,.45)}}
       #__bmm_toast{{position:fixed;left:50%;bottom:76px;transform:translateX(-50%);z-index:2147483647;
@@ -247,7 +268,7 @@ fn toolbar_js() -> String {
   }}
   window.__bmmUpdate = function (labels, marks, downloads) {{ L = labels; B = marks || []; D = downloads || []; mount(); render(); }};
   window.__bmmDownloads = function (downloads) {{
-    function errs(list) {{ return list.filter(function (d) {{ return d.status === 'error'; }}).length; }}
+    function errs(list) {{ return list.filter(function (d) {{ return d.status === 'error' || d.status === 'blocked'; }}).length; }}
     var more = errs(downloads || []) > errs(D);
     D = downloads || [];
     if (more) open = 'dl'; // neuer Fehler: Liste aufklappen, damit man ihn nicht verpasst
@@ -333,12 +354,30 @@ fn notify(app: &AppHandle, ok: Option<bool>, msg: &str) {
 
 /// Heruntergeladene Datei installieren (ins erste Ziel, dann in die weiteren kopieren),
 /// Herkunft merken, alle informieren.
-fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folders: Vec<PathBuf>) {
+pub(crate) fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folders: Vec<PathBuf>, force: bool) {
     let Some(first) = mods_folders.first().cloned() else { return };
     let dl_name = result.as_ref().ok().map(|(_, n)| n.clone());
     let folder = first.to_string_lossy().into_owned();
+    if let Ok((file, name)) = &result {
+        match crate::security::sha256_file(file) {
+            Ok(h) => log::info!("Download #{id} {name}: SHA-256 {h}"),
+            Err(e) => log::warn!("Download #{id} {name}: SHA-256 nicht berechenbar: {e}"),
+        }
+    }
     let installed = result.and_then(|(file, name)| {
-        let files = store::install_file(&file, &first, &name)?;
+        let files = match store::install_file_checked(&file, &first, &name, force)? {
+            store::Install::Done(f) => f,
+            store::Install::Blocked(executables) => {
+                let sha256 = crate::security::sha256_file(&file).unwrap_or_default();
+                let q = Quarantined { id, name: name.clone(), executables: executables.clone(), sha256, file, req_url: Some(req_url.clone()), page: page.clone(), mods_folders: mods_folders.clone() };
+                app.state::<AppState>().quarantine.lock().unwrap().push(q);
+                let msg = store::blocked_message(&executables);
+                dl_finish(app, id, DlStatus::Blocked, Some(name), msg.clone());
+                notify(app, Some(false), &format!("{msg} {}", t("Entscheide im Hauptfenster, ob er trotzdem installiert wird.", "Decide in the main window whether to install it anyway.")));
+                let _ = app.emit_to("main", "quarantine-changed", ());
+                return Err(String::new());
+            }
+        };
         for other in &mods_folders[1..] {
             for f in &files {
                 store::copy_mod(&first.join(f), other)?;
@@ -367,6 +406,7 @@ fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String), String>, r
             let wo = if mods_folders.len() > 1 { format!(" ({} {})", mods_folders.len(), t("Installationen", "installations")) } else { String::new() };
             StoreEvent { ok: true, message: format!("{}: {}{wo}", t("Installiert", "Installed"), files.join(", ")), mods_folder: folder, files }
         }
+        Err(e) if e.is_empty() => return, // gesperrt, oben schon gemeldet
         Err(e) => StoreEvent { ok: false, message: e, mods_folder: folder, files: vec![] },
     };
     let detail = if ev.ok { ev.files.join(", ") } else { ev.message.clone() };
@@ -394,7 +434,7 @@ fn fetch_ourselves(app: AppHandle, url: Url) {
         let id = dl_start(&app, name_from_url(&url));
         notify(&app, None, t("Lade herunter …", "Downloading …"));
         let res = tmp_dir(&app).and_then(|dir| store::http().and_then(|c| store::download_url(&c, &url, page.as_ref(), &dir)));
-        finish(&app, id, res, &url, page, mods_folders);
+        finish(&app, id, res, &url, page, mods_folders, false);
     });
 }
 
@@ -522,7 +562,7 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
                                 .and_then(|dir| store::http().and_then(|c| store::download_url(&c, &p.url, p.page.as_ref(), &dir)))
                                 .map_err(|e| format!("{} „{}“: {e}", t("Download fehlgeschlagen:", "Download failed:"), p.name))
                         };
-                        finish(&app, p.id, res, &p.url, p.page, p.mods_folders);
+                        finish(&app, p.id, res, &p.url, p.page, p.mods_folders, false);
                     });
                     true
                 }
@@ -531,6 +571,27 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
         })
         .build()
         .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// Gesperrten Download trotzdem installieren oder verwerfen.
+pub fn resolve_quarantine(app: &AppHandle, id: u64, install: bool) -> Result<(), String> {
+    let q = {
+        let state = app.state::<AppState>();
+        let mut list = state.quarantine.lock().unwrap();
+        let pos = list.iter().position(|q| q.id == id).ok_or(t("Nicht mehr vorhanden.", "No longer available."))?;
+        list.remove(pos)
+    };
+    let _ = app.emit_to("main", "quarantine-changed", ());
+    if install {
+        log::warn!("Download #{id} {}: trotz Warnung installiert (Nutzer bestätigt)", q.name);
+        let url = q.req_url.clone().unwrap_or_else(|| Url::parse("https://invalid/").unwrap());
+        finish(app, id, Ok((q.file, q.name)), &url, q.page, q.mods_folders, true);
+    } else {
+        log::info!("Download #{id} {}: verworfen", q.name);
+        let _ = std::fs::remove_file(&q.file);
+        dl_finish(app, id, DlStatus::Error, None, t("Verworfen.", "Discarded.").into());
+    }
     Ok(())
 }
 

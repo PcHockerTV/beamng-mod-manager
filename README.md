@@ -32,6 +32,7 @@ AI notice: This project was created with AI assistance. Most of the code and doc
 - **Find mods:** beamng.com or any address in the built-in browser, downloads go straight into the mods folder. Bookmarks and download history included.
 - **Updates** for mods from beamng.com, **install a zip file** from disk.
 - **Install target:** Linux native, Proton or both. Mods can be copied between installations.
+- **Safety check:** mods with programs or scripts for the operating system are not installed without asking (no virus scanner, see below).
 - **Backup:** export all mods including their enabled state, and restore them.
 - **Display names**, **list or tiles** with preview images, UI in **English and German**.
 
@@ -115,6 +116,19 @@ from the backup and keeps everything else. Restoring is locked while BeamNG is r
   know who is asking and how to reach us.
 - No logins, captchas or paywalls are bypassed, and no data is collected.
 - Please only download mods where their creators published them.
+
+## Safety check
+
+**This is not a virus scanner.** The app only looks for obvious warning signs, "nothing found" does not mean "safe".
+Download mods only from their creators' own pages.
+
+- **Before installing:** mods containing programs or scripts for the operating system (.exe, .dll, .bat, .ps1, .sh …,
+  also when disguised by file type) are not installed automatically. You get a warning and decide: "Install anyway" or "Discard".
+  Zips with paths that would escape the mods folder, and zip bombs, are always rejected.
+- **Installed mods:** "Conflicts & problems" lists mods with such files, plus hints for Lua code using functions mods rarely
+  need (`os.execute`, `io.popen`, `ffi`, obfuscated code, web addresses). Those can be legitimate and can be ignored.
+- **VirusTotal:** "⋯" → "Look up on VirusTotal" opens the search for the file's SHA-256 checksum. Nothing is uploaded.
+  The checksum of every download is also in the log.
 
 ## Logs and bug reports
 
