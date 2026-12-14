@@ -687,7 +687,7 @@ pub fn run() {
             log::info!(
                 "Start: BeamNG Mod Manager {} auf {} ({})",
                 env!("CARGO_PKG_VERSION"),
-                sysinfo::System::long_os_version().unwrap_or_else(|| std::env::consts::OS.into()),
+                sysinfo::System::long_os_version().unwrap_or_default(),
                 std::env::consts::ARCH
             );
             Ok(())
