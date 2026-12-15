@@ -7,6 +7,8 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+## [0.5.1] – 2026-12-15
+
 ### Behoben
 - **Sicherheitsprüfung: Fehlalarm bei `.bin`-Dateien.** Karten legen Rohdaten wie Höhen- oder Tiefenkarten als `.bin` ab, das wurde als Programm gemeldet und in Quarantäne geschoben. `.bin` wird nicht mehr nach der Endung bewertet. Echte Programme mit dieser Endung fallen trotzdem auf, weil bei jeder Datei der Kopf auf Windows- (MZ) und Linux-Programme (ELF) geprüft wird.
 - Entpackte Mod-Ordner (keine Zip) werden unter „Konflikte & Probleme“ jetzt auch am Dateikopf geprüft, nicht nur an der Endung. Ein getarntes Programm fällt dort also ebenfalls auf.
@@ -98,7 +100,8 @@ Erste Version.
 - Oberfläche im Liquid-Glass-Look, eigenes App-Icon.
 - Installer: AppImage, .rpm, .deb (Linux) und Setup/MSI (Windows), gebaut per GitHub Actions.
 
-[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...HEAD
+[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.1...v0.3.0
