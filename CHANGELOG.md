@@ -7,6 +7,12 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Settings:** "⚙ Settings" at the bottom left. The language switch moved there.
+- **Designs (experimental):** besides the frosted default you can try "Clear glass" (clear glass whose edge bends the background like a lens, with slight colour fringes) and "Dark" (dark background with tinted glass and the same refraction). The refraction is pre-computed from the static background, so it works the same in WebKitGTK (Linux) and WebView2 (Windows). The choice is saved.
+- **Glass buttons:** in both new designs, buttons, search field and tabs get the baked-in refraction too.
+- **Glass in the mod list (experimental, Settings):** "Almost glass" lets the background show through with a light edge (default, practically free). "Real refraction (WebGL)" recalculates the bent edge of every visible entry while scrolling; it falls back to almost glass if WebGL is not available.
+
 ## [0.4.0] – 2026-12-15
 
 ### Added

@@ -7,6 +7,12 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Einstellungen:** „⚙ Einstellungen“ unten links. Die Sprachauswahl ist dorthin umgezogen.
+- **Designs (Test):** neben dem Milchglas-Standard lassen sich „Klarglas“ (klares Glas, dessen Rand den Hintergrund wie eine Linse bricht, mit leichten Farbsäumen) und „Dunkel“ (dunkler Hintergrund mit getöntem Glas und derselben Lichtbrechung) ausprobieren. Die Lichtbrechung wird aus dem festen Hintergrund vorberechnet und funktioniert deshalb in WebKitGTK (Linux) und WebView2 (Windows) gleich. Die Auswahl wird gespeichert.
+- **Glas-Buttons:** In beiden neuen Designs bekommen auch Buttons, Suchfeld und Tabs die eingebackene Lichtbrechung.
+- **Glas in der Mod-Liste (Test, Einstellungen):** „Fast-Glas“ lässt den Hintergrund mit Lichtkante durchscheinen (Standard, kostet praktisch nichts). „Echte Brechung (WebGL)“ berechnet beim Scrollen den gebogenen Rand jedes sichtbaren Eintrags neu; geht WebGL nicht, wird automatisch Fast-Glas benutzt.
+
 ## [0.4.0] – 2026-12-15
 
 ### Neu

@@ -35,12 +35,14 @@ AI notice: This project was created with AI assistance. Most of the code and doc
 - **Safety check:** mods with programs or scripts for the operating system are not installed without asking (no virus scanner, see below).
 - **Backup:** export all mods including their enabled state, and restore them.
 - **Display names**, **list or tiles** with preview images, UI in **English and German**.
+- **Settings:** language and design (frosted, clear glass, dark; the last two are experimental).
 
 ## Roadmap
 
 Planned next, no fixed dates:
 
-- [ ] **Settings page:** a dedicated place for settings. The language switch moves there, more options will follow.
+- [x] **Settings page:** "⚙ Settings" at the bottom left, with language and design. More options will follow.
+- [ ] **Designs (test):** besides the frosted default there are "Clear glass" (lens-like refraction at the edges) and "Dark" to try out. Which one stays, and in what form, is still open.
 - [ ] **Mod categories:** detect whether a mod is a vehicle, a map or something else, and filter and sort by it.
 - [ ] **Remember window size:** the app opens at the size it was last closed with.
 - [ ] **BeamMP (idea, needs research):** check whether and how BeamMP can be supported: managing server mods and plugins (Lua resources), up to setting up a complete server with compatible mods.
@@ -139,10 +141,17 @@ Please attach the file to bug reports. Your user name and home folder are remove
 also from log files of older versions on the next start.
 Locations: Linux `~/.local/share/dev.pchocker.beamngmm/logs/`, Windows `%LOCALAPPDATA%\dev.pchocker.beamngmm\logs\`.
 
-## Language
+## Language and design
 
 The UI is available in English and German. It follows the system language by default; you can pick one
-at the bottom left under "Language" / "Sprache".
+under "⚙ Settings" at the bottom left.
+
+The design is chosen there too. "Frosted" is the default. "Clear glass" and "Dark" are experimental:
+the refraction at the glass edges is not calculated live by the browser engine (WebKitGTK on Linux can't
+do that), it is computed once per window size from the static background and baked into an image.
+That way it looks the same on Linux and Windows. Buttons get the baked-in refraction too. The mod list scrolls, so it offers two variants
+under Settings: "Almost glass" (background shows through, no bent edge) and "Real refraction (WebGL)", which
+recalculates the edge on every scroll frame. Choice and language are saved.
 
 ## License
 
