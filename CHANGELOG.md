@@ -7,6 +7,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Clear glass / Dark:** the background now has curved lines instead of the faint grid, so the refraction is actually visible. Buttons and list entries bend across their whole height like a glass rod, large panels get a wider, stronger edge.
+
 ### Added
 - **Settings:** "⚙ Settings" at the bottom left. The language switch moved there.
 - **Designs (experimental):** besides the frosted default you can try "Clear glass" (clear glass whose edge bends the background like a lens, with slight colour fringes) and "Dark" (dark background with tinted glass and the same refraction). The refraction is pre-computed from the static background, so it works the same in WebKitGTK (Linux) and WebView2 (Windows). The choice is saved.

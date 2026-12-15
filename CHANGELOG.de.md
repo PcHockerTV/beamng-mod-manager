@@ -7,6 +7,9 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+### Geändert
+- **Klarglas / Dunkel:** Der Hintergrund hat jetzt geschwungene Linien statt des schwachen Rasters, damit man die Lichtbrechung auch wirklich sieht. Buttons und Listeneinträge biegen über die ganze Höhe wie ein Glasstab, große Flächen bekommen einen breiteren, stärkeren Rand.
+
 ### Neu
 - **Einstellungen:** „⚙ Einstellungen“ unten links. Die Sprachauswahl ist dorthin umgezogen.
 - **Designs (Test):** neben dem Milchglas-Standard lassen sich „Klarglas“ (klares Glas, dessen Rand den Hintergrund wie eine Linse bricht, mit leichten Farbsäumen) und „Dunkel“ (dunkler Hintergrund mit getöntem Glas und derselben Lichtbrechung) ausprobieren. Die Lichtbrechung wird aus dem festen Hintergrund vorberechnet und funktioniert deshalb in WebKitGTK (Linux) und WebView2 (Windows) gleich. Die Auswahl wird gespeichert.
