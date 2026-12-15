@@ -149,7 +149,9 @@ under "⚙ Settings" at the bottom left.
 The design is chosen there too. "Frosted" is the default. "Clear glass" and "Dark" are experimental:
 the refraction at the glass edges is not calculated live by the browser engine (WebKitGTK on Linux can't
 do that), it is computed once per window size from the static background and baked into an image.
-That way it looks the same on Linux and Windows. Choice and language are saved.
+That way it looks the same on Linux and Windows. Buttons get the baked-in refraction too. The mod list scrolls, so it offers two variants
+under Settings: "Almost glass" (background shows through, no bent edge) and "Real refraction (WebGL)", which
+recalculates the edge on every scroll frame. Choice and language are saved.
 
 ## License
 

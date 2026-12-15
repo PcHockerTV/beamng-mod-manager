@@ -151,7 +151,9 @@ Die Oberfläche gibt es auf Deutsch und Englisch. Standard ist die Systemsprache
 Dort wird auch das Design gewählt. „Milchglas“ ist der Standard, „Klarglas“ und „Dunkel“ sind zum Testen:
 Die Lichtbrechung am Glasrand rechnet nicht die Browser-Engine live aus (WebKitGTK unter Linux kann das nicht),
 sondern sie wird einmal pro Fenstergröße aus dem festen Hintergrund berechnet und als Bild eingebacken.
-So sieht es unter Linux und Windows gleich aus. Auswahl und Sprache werden gespeichert.
+So sieht es unter Linux und Windows gleich aus. Auch die Buttons bekommen die eingebackene Brechung. Die Mod-Liste scrollt, deshalb gibt es dort in den
+Einstellungen zwei Varianten: „Fast-Glas“ (Hintergrund scheint durch, ohne gebogenen Rand) und „Echte Brechung (WebGL)“,
+die den Rand bei jedem Scroll-Frame neu berechnet. Auswahl und Sprache werden gespeichert.
 
 ## Lizenz
 

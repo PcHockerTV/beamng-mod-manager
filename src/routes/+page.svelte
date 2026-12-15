@@ -15,7 +15,7 @@
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
   import { t, hasKey, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
-  import { theme, setTheme, THEMES, lens, backdropUrl, type Theme } from "$lib/theme.svelte";
+  import { theme, setTheme, THEMES, lens, lensGroup, listGlassAction, listGlass, setListGlass, webglState, backdropUrl, type Theme, type ListGlass } from "$lib/theme.svelte";
 
   const CUSTOM_KEY = "customFolders";
 
@@ -220,6 +220,12 @@
   $effect(() => {
     document.documentElement.dataset.theme = theme();
   });
+  $effect(() => {
+    if (bgUrl) document.documentElement.style.setProperty("--bd", `url("${bgUrl}")`);
+    else document.documentElement.style.removeProperty("--bd");
+  });
+  const SIDE_LENS = ".store-btn, .sidebar > .ghost, .profile-row .ghost";
+  const MAIN_LENS = "header .ghost, header .search, header .seg, .tabs";
 
   $effect(() => {
     const l = lang();
@@ -639,7 +645,7 @@
 <svelte:window onclick={closeMenu} onresize={onWinResize} />
 
 <div class="shell">
-  <aside class="glass sidebar" use:lens={theme()}>
+  <aside class="glass sidebar" use:lens={theme()} use:lensGroup={{ theme: theme(), selector: SIDE_LENS }}>
     <h1>BeamNG<span>Mod Manager</span></h1>
     <p class="section">{t("installs")}</p>
     {#if loading}
@@ -712,7 +718,7 @@
     </p>
   </aside>
 
-  <main class="glass content" use:lens={theme()}>
+  <main class="glass content" use:lens={theme()} use:lensGroup={{ theme: theme(), selector: MAIN_LENS }}>
     <header>
       <div class="title">
         <h2>Mods</h2>
@@ -815,7 +821,7 @@
 
     {#if tab === "mods"}
       {#if view === "list"}
-        <ul class="list" onwheel={closeMenu}>
+        <ul class="list" onwheel={closeMenu} use:listGlassAction={{ theme: theme(), mode: listGlass() }}>
           {#each filtered as m (m.path)}
             <li class="row" class:off={m.active === false} class:selecting class:picked={picked.has(m.path)}>
               {#if selecting}{@render pick(m)}{/if}
@@ -830,7 +836,7 @@
           {/each}
         </ul>
       {:else}
-        <div class="list" onwheel={closeMenu}>
+        <div class="list" onwheel={closeMenu} use:listGlassAction={{ theme: theme(), mode: listGlass() }}>
           <div class="tiles">
             {#each filtered as m (m.path)}
               {@const img = imageFor(m)}
@@ -861,7 +867,7 @@
         </div>
       {/if}
     {:else}
-      <div class="list">
+      <div class="list" use:listGlassAction={{ theme: theme(), mode: listGlass() }}>
         {#if checkingConflicts}
           <p class="empty muted">{t("scanning")}</p>
         {:else if issueCount === 0 && !showIgnored}
@@ -1187,6 +1193,23 @@
           {/each}
         </div>
       </div>
+      {#if theme() !== "frost"}
+        <div class="set-block">
+          <div class="set-label">
+            <span>{t("listGlass")} <span class="badge test-badge">{t("designTest")}</span></span>
+            <span class="muted small">{t("listGlassSub")}</span>
+          </div>
+          <div class="choice">
+            {#each ["fake", "webgl"] as m (m)}
+              <label class="check">
+                <input type="radio" name="listglass" checked={listGlass() === m} onchange={() => setListGlass(m as ListGlass)} />
+                <span><b>{t(`lg_${m}` as "lg_fake")}</b> <span class="muted small">{t(`lg_${m}Sub` as "lg_fakeSub")}</span></span>
+              </label>
+            {/each}
+            {#if listGlass() === "webgl" && webglState() === "failed"}<p class="warn small">{t("lg_failed")}</p>{/if}
+          </div>
+        </div>
+      {/if}
       <div class="modal-actions">
         <button class="ghost" onclick={() => (showSettings = false)}>{t("close")}</button>
       </div>
@@ -1471,4 +1494,45 @@
   :global(:root[data-theme="dark"]) .tabs, :global(:root[data-theme="dark"]) .seg { background: rgba(0, 0, 0, 0.35); }
   :global(:root[data-theme="clear"]) .warn-modal, :global(:root[data-theme="dark"]) .warn-modal { border-color: rgba(255, 138, 122, 0.6); }
   :global(:root[data-theme="dark"]) option { background: #12141c; }
+
+  /* Bedienelemente mit eingebackener Linse (Buttons, Suchfeld, Tabs) */
+  :global(:root[data-theme="clear"] [data-lens]:not(.glass)) {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.03) 60%, rgba(255, 255, 255, 0.08)), linear-gradient(rgba(10, 14, 32, 0.1), rgba(10, 14, 32, 0.1)), var(--lens) 0 0 / 100% 100% no-repeat border-box;
+    border-color: rgba(255, 255, 255, 0.4);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.12), 0 4px 14px rgba(0, 0, 0, 0.18);
+  }
+  :global(:root[data-theme="clear"] [data-lens]:not(.glass):hover:not(:disabled)) {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.08) 60%, rgba(255, 255, 255, 0.12)), var(--lens) 0 0 / 100% 100% no-repeat border-box;
+  }
+  :global(:root[data-theme="dark"] [data-lens]:not(.glass)) {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 60%, rgba(255, 255, 255, 0.05)), linear-gradient(rgba(6, 7, 12, 0.45), rgba(6, 7, 12, 0.45)), var(--lens) 0 0 / 100% 100% no-repeat border-box;
+    border-color: rgba(255, 255, 255, 0.16);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 4px 14px rgba(0, 0, 0, 0.35);
+  }
+  :global(:root[data-theme="dark"] [data-lens]:not(.glass):hover:not(:disabled)) {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05) 60%, rgba(255, 255, 255, 0.08)), linear-gradient(rgba(6, 7, 12, 0.35), rgba(6, 7, 12, 0.35)), var(--lens) 0 0 / 100% 100% no-repeat border-box;
+  }
+  :global(:root[data-theme] .search[data-lens]:focus) { border-color: var(--accent); }
+  :global(:root[data-theme]) .active-btn:global([data-lens]) { background: linear-gradient(rgba(124, 196, 255, 0.32), rgba(124, 196, 255, 0.32)), var(--lens) 0 0 / 100% 100% no-repeat border-box; }
+  :global(:root[data-theme="clear"]) .tabs button.on, :global(:root[data-theme="dark"]) .tabs button.on { background: rgba(255, 255, 255, 0.2); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 2px 8px rgba(0, 0, 0, 0.2); }
+
+  /* Liste: Fast-Glas (fester Hintergrund scheint durch, scrollt korrekt mit) */
+  :global(:root[data-theme="clear"]) .list:not(:global(.gl-on)) .row:not(.picked), :global(:root[data-theme="clear"]) .list:not(:global(.gl-on)) .tile:not(.picked) {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.05)), linear-gradient(rgba(10, 14, 32, 0.14), rgba(10, 14, 32, 0.14)), var(--bd) fixed 0 0 / 100vw 100vh no-repeat;
+  }
+  :global(:root[data-theme="dark"]) .list:not(:global(.gl-on)) .row:not(.picked), :global(:root[data-theme="dark"]) .list:not(:global(.gl-on)) .tile:not(.picked) {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.01) 55%, rgba(255, 255, 255, 0.03)), linear-gradient(rgba(6, 7, 12, 0.42), rgba(6, 7, 12, 0.42)), var(--bd) fixed 0 0 / 100vw 100vh no-repeat;
+  }
+  /* Liste: echte Brechung, die WebGL-Canvas liegt hinter der Liste */
+  :global(.gl-lens) { position: absolute; pointer-events: none; z-index: 0; }
+  :global(.list.gl-on) { position: relative; z-index: 1; }
+  :global(:root[data-theme="clear"]) .list:global(.gl-on) .row:not(.picked), :global(:root[data-theme="clear"]) .list:global(.gl-on) .tile:not(.picked) {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 55%, rgba(255, 255, 255, 0.05)), linear-gradient(rgba(10, 14, 32, 0.14), rgba(10, 14, 32, 0.14));
+  }
+  :global(:root[data-theme="dark"]) .list:global(.gl-on) .row:not(.picked), :global(:root[data-theme="dark"]) .list:global(.gl-on) .tile:not(.picked) {
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.01) 55%, rgba(255, 255, 255, 0.03)), linear-gradient(rgba(6, 7, 12, 0.42), rgba(6, 7, 12, 0.42));
+  }
+  :global(:root[data-theme="clear"]) .list .row, :global(:root[data-theme="clear"]) .list .tile { border-color: rgba(255, 255, 255, 0.3); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 6px 18px rgba(0, 0, 0, 0.18); }
+  :global(:root[data-theme="dark"]) .list .row, :global(:root[data-theme="dark"]) .list .tile { border-color: rgba(255, 255, 255, 0.12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.35); }
+  :global(.list.gl-on) .tile:hover { transform: none; }
 </style>
