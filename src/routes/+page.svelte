@@ -15,6 +15,7 @@
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
   import { t, hasKey, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
+  import { theme, setTheme, THEMES, lens, backdropUrl, type Theme } from "$lib/theme.svelte";
 
   const CUSTOM_KEY = "customFolders";
 
@@ -205,6 +206,20 @@
   async function loadDownloads() {
     downloads = await getDownloads().catch(() => []);
   }
+
+  // ---- Einstellungen / Design ----
+  let showSettings = $state(false);
+  let vpTick = $state(0);
+  let vpTimer: ReturnType<typeof setTimeout> | undefined;
+  function onWinResize() {
+    closeMenu();
+    clearTimeout(vpTimer);
+    vpTimer = setTimeout(() => vpTick++, 120);
+  }
+  let bgUrl = $derived(vpTick >= 0 ? backdropUrl(theme()) : "");
+  $effect(() => {
+    document.documentElement.dataset.theme = theme();
+  });
 
   $effect(() => {
     const l = lang();
@@ -615,16 +630,16 @@
   });
 </script>
 
-<div class="backdrop" aria-hidden="true">
+<div class="backdrop" aria-hidden="true" style={bgUrl ? `background-image: url("${bgUrl}")` : undefined}>
   <div class="blob a"></div>
   <div class="blob b"></div>
   <div class="blob c"></div>
 </div>
 
-<svelte:window onclick={closeMenu} onresize={closeMenu} />
+<svelte:window onclick={closeMenu} onresize={onWinResize} />
 
 <div class="shell">
-  <aside class="glass sidebar">
+  <aside class="glass sidebar" use:lens={theme()}>
     <h1>BeamNG<span>Mod Manager</span></h1>
     <p class="section">{t("installs")}</p>
     {#if loading}
@@ -690,21 +705,14 @@
     {#if inTauri}
       <button class="ghost" onclick={installZip}>{t("installZip")}</button>
     {/if}
-    <label class="lang">
-      <span class="muted small">{t("language")}</span>
-      <select value={getPref()} onchange={(e) => setPref((e.currentTarget as HTMLSelectElement).value as LangPref)}>
-        <option value="auto">{t("langAuto")}</option>
-        <option value="de">Deutsch</option>
-        <option value="en">English</option>
-      </select>
-    </label>
+    <button class="ghost settings-btn" onclick={() => (showSettings = true)}>⚙ {t("settings")}</button>
     <p class="disclaimer">
       {t("disclaimer")}
       {#if inTauri}<button class="link" title={t("openLogsTitle")} onclick={() => openLogFolder().catch(fail)}>{t("openLogs")}</button>{/if}
     </p>
   </aside>
 
-  <main class="glass content">
+  <main class="glass content" use:lens={theme()}>
     <header>
       <div class="title">
         <h2>Mods</h2>
@@ -1149,6 +1157,43 @@
   </div>
 {/if}
 
+{#if showSettings}
+  <div class="modal-bg" role="presentation" onclick={() => (showSettings = false)}>
+    <div class="glass modal wide" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (showSettings = false)}>
+      <h3>{t("settings")}</h3>
+      <div class="set-row">
+        <div class="set-label">
+          <span>{t("language")}</span>
+          <span class="muted small">{t("languageSub")}</span>
+        </div>
+        <select class="set-select" value={getPref()} onchange={(e) => setPref((e.currentTarget as HTMLSelectElement).value as LangPref)}>
+          <option value="auto">{t("langAuto")}</option>
+          <option value="de">Deutsch</option>
+          <option value="en">English</option>
+        </select>
+      </div>
+      <div class="set-block">
+        <div class="set-label">
+          <span>{t("design")} <span class="badge test-badge">{t("designTest")}</span></span>
+          <span class="muted small">{t("designSub")}</span>
+        </div>
+        <div class="themes" role="radiogroup" aria-label={t("design")}>
+          {#each THEMES as th (th)}
+            <button class="theme-card" class:on={theme() === th} role="radio" aria-checked={theme() === th} onclick={() => setTheme(th as Theme)}>
+              <span class="preview p-{th}"><span class="pv-panel"></span><span class="pv-panel big"></span></span>
+              <span class="kind">{t(`theme_${th}` as "theme_frost")}</span>
+              <span class="path wrap">{t(`theme_${th}Sub` as "theme_frostSub")}</span>
+            </button>
+          {/each}
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button class="ghost" onclick={() => (showSettings = false)}>{t("close")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
 {#if toast}<div class="glass toast">{toast}</div>{/if}
 
 <style>
@@ -1340,9 +1385,29 @@
   .dl-list .msg { font-size: 0.75rem; color: var(--muted); word-break: break-word; }
   .link { all: unset; cursor: pointer; text-decoration: underline; color: rgba(244, 246, 251, 0.6); margin-left: 4px; }
   .link:hover { color: #f4f6fb; }
-  .lang { margin: auto 6px 0; padding-top: 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .lang select { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 5px 10px; color: inherit; font: inherit; font-size: 0.8rem; outline: none; cursor: pointer; }
-  .lang option { background: #1c2140; color: #f4f6fb; }
+  .settings-btn { margin: auto 0 0 !important; align-self: flex-start; }
+  .set-row, .set-block { display: flex; gap: 14px; margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); }
+  .set-row { align-items: center; justify-content: space-between; }
+  .set-block { flex-direction: column; }
+  .set-label { display: flex; flex-direction: column; gap: 2px; }
+  .set-select { background: rgba(255, 255, 255, 0.1); border: 1px solid var(--edge); border-radius: 999px; padding: 6px 12px; color: inherit; font: inherit; font-size: 0.85rem; outline: none; cursor: pointer; }
+  .set-select option { background: #1c2140; color: #f4f6fb; }
+  .test-badge { margin-left: 6px; background: rgba(255, 196, 107, 0.25); color: #ffe0a8; font-size: 0.68rem; }
+  .themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .theme-card { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 4px; padding: 8px 8px 10px; border-radius: 14px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.04); transition: background 0.2s, border-color 0.2s; }
+  .theme-card:hover { background: rgba(255, 255, 255, 0.1); }
+  .theme-card.on { border-color: var(--accent); background: rgba(124, 196, 255, 0.12); }
+  .theme-card .kind { padding: 0 4px; font-size: 0.9rem; }
+  .path.wrap { white-space: normal; padding: 0 4px; line-height: 1.35; }
+  .preview { position: relative; height: 70px; border-radius: 10px; overflow: hidden; display: flex; gap: 5px; padding: 8px; box-sizing: border-box; }
+  .pv-panel { width: 30%; border-radius: 6px; }
+  .pv-panel.big { flex: 1; }
+  .p-frost { background: radial-gradient(circle at 85% 10%, rgba(255, 122, 89, 0.8), transparent 45%), radial-gradient(circle at 10% 100%, rgba(79, 124, 255, 0.85), transparent 55%), #12173a; }
+  .p-frost .pv-panel { background: rgba(255, 255, 255, 0.16); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); border: 1px solid rgba(255, 255, 255, 0.3); }
+  .p-clear { background: radial-gradient(circle at 85% 10%, rgba(255, 122, 89, 0.85), transparent 45%), radial-gradient(circle at 10% 100%, rgba(79, 124, 255, 0.9), transparent 55%), repeating-linear-gradient(0deg, rgba(255,255,255,0.07) 0 1px, transparent 1px 9px), repeating-linear-gradient(90deg, rgba(255,255,255,0.07) 0 1px, transparent 1px 9px), #12173a; }
+  .p-clear .pv-panel { background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.45); box-shadow: inset 0 0 8px rgba(255, 255, 255, 0.35); }
+  .p-dark { background: radial-gradient(circle at 85% 10%, rgba(214, 84, 52, 0.5), transparent 45%), radial-gradient(circle at 10% 100%, rgba(52, 86, 214, 0.55), transparent 55%), #06070b; }
+  .p-dark .pv-panel { background: rgba(10, 11, 16, 0.55); border: 1px solid rgba(255, 255, 255, 0.14); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18); }
   .url-row { display: flex; gap: 8px; margin-top: 14px; }
   .url-row .url { flex: 1; width: auto; min-width: 0; }
   .marks { max-height: 260px; overflow: auto; margin-top: 8px; }
@@ -1359,4 +1424,51 @@
   .bar div { height: 100%; background: linear-gradient(90deg, #4ee6a5, #7cc4ff); transition: width 0.2s; }
   .modal p.muted { line-height: 1.45; }
   .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); z-index: 20; padding: 12px 20px; border-radius: 16px; font-size: 0.9rem; max-width: 80vw; }
+
+  /* ===== Test-Designs: Klarglas + Dunkel (Standard = Milchglas oben) ===== */
+  :global(:root[data-theme="clear"]) .backdrop, :global(:root[data-theme="dark"]) .backdrop { background-size: 100% 100%; background-repeat: no-repeat; }
+  :global(:root[data-theme="clear"]) .blob, :global(:root[data-theme="dark"]) .blob { display: none; }
+
+  :global(:root[data-theme="clear"]) .glass {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.02) 45%, rgba(255, 255, 255, 0.05)), rgba(12, 16, 36, 0.12);
+    backdrop-filter: blur(4px) saturate(140%);
+    -webkit-backdrop-filter: blur(4px) saturate(140%);
+    border-color: rgba(255, 255, 255, 0.34);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), inset 0 -1px 0 rgba(255, 255, 255, 0.12), inset 0 0 26px rgba(255, 255, 255, 0.09), 0 20px 50px rgba(0, 0, 0, 0.35);
+  }
+  :global(:root[data-theme="clear"]) .glass:global([data-lens]) {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, 0.04)), linear-gradient(rgba(10, 14, 32, 0.16), rgba(10, 14, 32, 0.16)), var(--lens) 0 0 / 100% 100% no-repeat border-box;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    text-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+  }
+  :global(:root[data-theme="clear"]) .modal, :global(:root[data-theme="clear"]) .menu, :global(:root[data-theme="clear"]) .toast, :global(:root[data-theme="clear"]) .bulk {
+    background: linear-gradient(135deg, rgba(48, 56, 96, 0.5), rgba(20, 24, 45, 0.42));
+    backdrop-filter: blur(12px) saturate(170%);
+    -webkit-backdrop-filter: blur(12px) saturate(170%);
+  }
+  :global(:root[data-theme="clear"]) .modal-bg { backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); background: rgba(5, 8, 20, 0.35); }
+
+  :global(:root[data-theme="dark"]) { background: #04050a; --edge: rgba(255, 255, 255, 0.13); --muted: rgba(230, 233, 242, 0.55); --glass: rgba(255, 255, 255, 0.03); --glass-strong: rgba(255, 255, 255, 0.07); }
+  :global(:root[data-theme="dark"]) .glass {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0.015)), rgba(8, 9, 14, 0.6);
+    backdrop-filter: blur(30px) saturate(130%);
+    -webkit-backdrop-filter: blur(30px) saturate(130%);
+    border-color: rgba(255, 255, 255, 0.11);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 0 22px rgba(255, 255, 255, 0.03), 0 24px 60px rgba(0, 0, 0, 0.6);
+  }
+  :global(:root[data-theme="dark"]) .glass:global([data-lens]) {
+    background: linear-gradient(135deg, rgba(255, 255, 255, 0.07), rgba(255, 255, 255, 0) 40%, rgba(255, 255, 255, 0.025)), linear-gradient(rgba(6, 7, 12, 0.5), rgba(6, 7, 12, 0.5)), var(--lens) 0 0 / 100% 100% no-repeat border-box;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+  :global(:root[data-theme="dark"]) .modal, :global(:root[data-theme="dark"]) .menu {
+    background: linear-gradient(135deg, rgba(30, 32, 44, 0.8), rgba(12, 13, 19, 0.78));
+    backdrop-filter: blur(24px) saturate(140%);
+    -webkit-backdrop-filter: blur(24px) saturate(140%);
+  }
+  :global(:root[data-theme="dark"]) .modal-bg { background: rgba(0, 0, 0, 0.5); }
+  :global(:root[data-theme="dark"]) .tabs, :global(:root[data-theme="dark"]) .seg { background: rgba(0, 0, 0, 0.35); }
+  :global(:root[data-theme="clear"]) .warn-modal, :global(:root[data-theme="dark"]) .warn-modal { border-color: rgba(255, 138, 122, 0.6); }
+  :global(:root[data-theme="dark"]) option { background: #12141c; }
 </style>
