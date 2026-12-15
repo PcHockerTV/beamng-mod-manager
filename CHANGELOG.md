@@ -7,6 +7,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+- **Anonymous logs:** user name and user folders (`/home/<name>`, `/run/media/<name>`, `C:\Users\<name>` and so on) are removed from the log automatically, also from log files of older versions. The file can be attached to bug reports without checking it first.
+
 ## [0.4.0] – 2026-12-14
 
 ### Added

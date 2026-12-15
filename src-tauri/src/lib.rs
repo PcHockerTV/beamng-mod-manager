@@ -1,3 +1,4 @@
+mod anon;
 mod backup;
 mod bookmarks;
 mod checks;
@@ -732,12 +733,33 @@ fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
         .max_file_size(2_000_000)
         .rotation_strategy(RotationStrategy::KeepSome(3))
         .timezone_strategy(TimezoneStrategy::UseLocal)
+        // muss nach timezone_strategy kommen, das setzt das Format sonst zurück
+        .format(|out, message, record| {
+            let t = TimezoneStrategy::UseLocal.get_now();
+            out.finish(format_args!(
+                "[{:04}-{:02}-{:02}][{:02}:{:02}:{:02}][{}][{}] {}",
+                t.year(),
+                u8::from(t.month()),
+                t.day(),
+                t.hour(),
+                t.minute(),
+                t.second(),
+                record.level(),
+                record.target(),
+                // Benutzerordner und -name nie ins Log schreiben
+                anon::anonymize(&message.to_string())
+            ))
+        })
         .build()
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     i18n::init_from_env();
+    // Logs aus älteren Versionen nachträglich anonymisieren, bevor der Logger sie öffnet
+    if let Some(dir) = anon::log_dir("dev.pchocker.beamngmm") {
+        anon::scrub_log_dir(&dir);
+    }
     let default_hook = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
         log::error!("Absturz: {info}");
