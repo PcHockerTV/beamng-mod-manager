@@ -8,6 +8,13 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
+- **"Dark" with "Almost glass" in the list is the new default design.** Frosted and Clear glass can still be picked in Settings.
+- New README screenshots in the dark design.
+
+### Fixed
+- **AppImage:** "Open mods folder", "Logs" and the VirusTotal lookup failed with `xdg-open … ExitStatus(1024)`. The AppImage passed its own library and data paths on to the file manager or browser, which then crashed. They are now started with a clean environment. The .rpm/.deb packages and Windows were not affected.
+
+### Changed (design details)
 - **Clear glass / Dark:** the background now has curved lines instead of the faint grid, so the refraction is actually visible. Buttons and list entries bend across their whole height like a glass rod, large panels only get a narrow, soft edge (a wide one looked broken). Selects no longer fall back to the white system look in WebKitGTK.
 
 ### Added

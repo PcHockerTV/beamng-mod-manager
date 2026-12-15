@@ -1,3 +1,4 @@
+mod launch;
 mod anon;
 mod backup;
 mod bookmarks;
@@ -15,7 +16,7 @@ mod thumbs;
 
 use serde::Serialize;
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 use tauri::{Emitter, Manager};
 
@@ -129,7 +130,7 @@ fn set_alias(app: tauri::AppHandle, mods_folder: String, file_name: String, alia
 #[tauri::command]
 async fn open_folder(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
-        tauri_plugin_opener::open_path(&path, None::<&str>).map_err(|e| format!("{}: {e}", i18n::t("Ordner ließ sich nicht öffnen", "Could not open folder")))
+        launch::open_path(Path::new(&path)).map_err(|e| format!("{}: {e}", i18n::t("Ordner ließ sich nicht öffnen", "Could not open folder")))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -145,7 +146,8 @@ async fn reveal_mod(path: String) -> Result<(), String> {
         let p = PathBuf::from(&path);
         // Erst mit Markierung (FileManager1/Explorer); klappt das nicht, einfach den Ordner öffnen.
         tauri_plugin_opener::reveal_item_in_dir(&p)
-            .or_else(|_| tauri_plugin_opener::open_path(p.parent().unwrap_or(&p), None::<&str>))
+            .map_err(|e| e.to_string())
+            .or_else(|_| launch::open_path(p.parent().unwrap_or(&p)))
             .map_err(|e| format!("{}: {e}", i18n::t("Ließ sich nicht anzeigen", "Could not show it")))
     })
     .await
@@ -303,7 +305,7 @@ async fn virustotal_hash(hash: String) -> Result<(), String> {
         return Err(i18n::t("Ungültige Prüfsumme.", "Invalid checksum.").into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        tauri_plugin_opener::open_url(format!("https://www.virustotal.com/gui/file/{hash}"), None::<&str>).map_err(|e| e.to_string())
+        launch::open_url(&format!("https://www.virustotal.com/gui/file/{hash}"))
     })
     .await
     .map_err(|e| e.to_string())?
@@ -319,7 +321,7 @@ async fn virustotal(path: String) -> Result<String, String> {
         }
         let h = security::sha256_file(&p)?;
         log::info!("VirusTotal-Suche {path}: {h}");
-        tauri_plugin_opener::open_url(format!("https://www.virustotal.com/gui/file/{h}"), None::<&str>).map_err(|e| e.to_string())?;
+        launch::open_url(&format!("https://www.virustotal.com/gui/file/{h}"))?;
         Ok(h)
     })
     .await
@@ -711,7 +713,7 @@ async fn open_log_folder(app: tauri::AppHandle) -> Result<(), String> {
     let dir = app.path().app_log_dir().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     tauri::async_runtime::spawn_blocking(move || {
-        tauri_plugin_opener::open_path(&dir, None::<&str>).map_err(|e| format!("{}: {e}", i18n::t("Ordner ließ sich nicht öffnen", "Could not open folder")))
+        launch::open_path(&dir).map_err(|e| format!("{}: {e}", i18n::t("Ordner ließ sich nicht öffnen", "Could not open folder")))
     })
     .await
     .map_err(|e| e.to_string())?

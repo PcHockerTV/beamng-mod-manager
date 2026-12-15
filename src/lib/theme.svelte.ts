@@ -1,5 +1,5 @@
-// Designs (Test): "frost" = bisheriges Milchglas (Standard), "clear" = klares Glas mit Lichtbrechung,
-// "dark" = dunkles Design mit Glas. Die Lichtbrechung wird nicht live per CSS-Filter berechnet
+// Designs: "frost" = Milchglas (bis 0.4), "clear" = klares Glas mit Lichtbrechung,
+// "dark" = dunkles Design mit Glas (Standard). Die Lichtbrechung wird nicht live per CSS-Filter berechnet
 // (backdrop-filter: url(#svg) kann WebKitGTK nicht), sondern einmal pro Fenstergröße in ein Bild
 // "eingebacken": Hintergrund auf ein Canvas malen, für jede Glasfläche den Ausschnitt dahinter mit
 // verbogenem Rand (Linse) berechnen und als Hintergrundbild setzen. Läuft so in WebKitGTK und WebView2 gleich.
@@ -9,7 +9,9 @@ export const THEMES: Theme[] = ["frost", "clear", "dark"];
 
 const KEY = "theme";
 const stored = typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null;
-let current = $state<Theme>(THEMES.includes(stored as Theme) ? (stored as Theme) : "frost");
+// Standard ist "dark" (Nutzerwunsch); wer etwas anderes wählt, bekommt es fest gespeichert.
+export const DEFAULT_THEME: Theme = "dark";
+let current = $state<Theme>(THEMES.includes(stored as Theme) ? (stored as Theme) : DEFAULT_THEME);
 
 // Wie Listeneinträge/Kacheln (die scrollen) Glas bekommen:
 // "fake" = fester Hintergrund scheint durch + Lichtkante (billig), "webgl" = echte Brechung pro Scroll-Frame.
@@ -35,8 +37,7 @@ export function theme(): Theme {
 }
 export function setTheme(t: Theme) {
   current = t;
-  if (t === "frost") localStorage.removeItem(KEY);
-  else localStorage.setItem(KEY, t);
+  localStorage.setItem(KEY, t);
 }
 
 // ---------- Hintergrund ----------

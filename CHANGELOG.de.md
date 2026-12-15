@@ -8,6 +8,13 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 ## [Unveröffentlicht]
 
 ### Geändert
+- **„Dunkel“ mit „Fast-Glas“ in der Liste ist das neue Standard-Design.** Milchglas und Klarglas lassen sich weiter in den Einstellungen wählen.
+- Neue README-Screenshots im dunklen Design.
+
+### Behoben
+- **AppImage:** „Mod-Ordner öffnen“, „Logs“ und die VirusTotal-Suche scheiterten mit `xdg-open … ExitStatus(1024)`. Das AppImage hat seine eigenen Bibliotheks- und Datenpfade an Dateimanager bzw. Browser weitergereicht, die dann abgestürzt sind. Die werden jetzt mit sauberer Umgebung gestartet. .rpm/.deb und Windows waren nicht betroffen.
+
+### Geändert (Design-Details)
 - **Klarglas / Dunkel:** Der Hintergrund hat jetzt geschwungene Linien statt des schwachen Rasters, damit man die Lichtbrechung auch wirklich sieht. Buttons und Listeneinträge biegen über die ganze Höhe wie ein Glasstab, große Flächen bekommen nur einen schmalen, weichen Rand (ein breiter sah kaputt aus). Auswahlfelder fallen in WebKitGTK nicht mehr auf das weiße System-Aussehen zurück.
 
 ### Neu
