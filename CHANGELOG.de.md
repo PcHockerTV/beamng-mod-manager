@@ -7,21 +7,21 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+## [0.5.0] – 2026-12-15
+
+### Neu
+- **Einstellungen:** „⚙ Einstellungen“ unten links. Die Sprachauswahl ist dorthin umgezogen.
+- **Neue Designs:** „Dunkel“ (neuer Standard) und „Klarglas“ neben dem alten „Milchglas“. Die Lichtbrechung des Glases wird aus dem festen Hintergrund vorberechnet und sieht deshalb in WebKitGTK (Linux) und WebView2 (Windows) gleich aus. Buttons, Suchfeld und Tabs bekommen sie auch. Die Auswahl wird gespeichert.
+- **Glas in der Mod-Liste (Einstellungen):** „Fast-Glas“ lässt den Hintergrund mit Lichtkante durchscheinen (Standard, kostet praktisch nichts). „Echte Brechung (WebGL)“ berechnet beim Scrollen den gebogenen Rand jedes sichtbaren Eintrags neu; geht WebGL nicht, wird automatisch Fast-Glas benutzt.
+
 ### Geändert
-- **„Dunkel“ mit „Fast-Glas“ in der Liste ist das neue Standard-Design.** Milchglas und Klarglas lassen sich weiter in den Einstellungen wählen.
+- **„Dunkel“ mit „Fast-Glas“ ist das Standard-Design.** Milchglas und Klarglas lassen sich weiter in den Einstellungen wählen.
+- Der Hintergrund bei Dunkel und Klarglas hat geschwungene Linien, damit man die Lichtbrechung auch sieht. Buttons und Listeneinträge biegen wie ein Glasstab, große Flächen bekommen nur einen schmalen, weichen Rand.
+- Auswahlfelder fallen in WebKitGTK nicht mehr auf das weiße System-Aussehen zurück.
 - Neue README-Screenshots im dunklen Design.
 
 ### Behoben
 - **AppImage:** „Mod-Ordner öffnen“, „Logs“ und die VirusTotal-Suche scheiterten mit `xdg-open … ExitStatus(1024)`. Das AppImage hat seine eigenen Bibliotheks- und Datenpfade an Dateimanager bzw. Browser weitergereicht, die dann abgestürzt sind. Die werden jetzt mit sauberer Umgebung gestartet. .rpm/.deb und Windows waren nicht betroffen.
-
-### Geändert (Design-Details)
-- **Klarglas / Dunkel:** Der Hintergrund hat jetzt geschwungene Linien statt des schwachen Rasters, damit man die Lichtbrechung auch wirklich sieht. Buttons und Listeneinträge biegen über die ganze Höhe wie ein Glasstab, große Flächen bekommen nur einen schmalen, weichen Rand (ein breiter sah kaputt aus). Auswahlfelder fallen in WebKitGTK nicht mehr auf das weiße System-Aussehen zurück.
-
-### Neu
-- **Einstellungen:** „⚙ Einstellungen“ unten links. Die Sprachauswahl ist dorthin umgezogen.
-- **Designs (Test):** neben dem Milchglas-Standard lassen sich „Klarglas“ (klares Glas, dessen Rand den Hintergrund wie eine Linse bricht, mit leichten Farbsäumen) und „Dunkel“ (dunkler Hintergrund mit getöntem Glas und derselben Lichtbrechung) ausprobieren. Die Lichtbrechung wird aus dem festen Hintergrund vorberechnet und funktioniert deshalb in WebKitGTK (Linux) und WebView2 (Windows) gleich. Die Auswahl wird gespeichert.
-- **Glas-Buttons:** In beiden neuen Designs bekommen auch Buttons, Suchfeld und Tabs die eingebackene Lichtbrechung.
-- **Glas in der Mod-Liste (Test, Einstellungen):** „Fast-Glas“ lässt den Hintergrund mit Lichtkante durchscheinen (Standard, kostet praktisch nichts). „Echte Brechung (WebGL)“ berechnet beim Scrollen den gebogenen Rand jedes sichtbaren Eintrags neu; geht WebGL nicht, wird automatisch Fast-Glas benutzt.
 
 ## [0.4.0] – 2026-12-15
 
@@ -94,7 +94,8 @@ Erste Version.
 - Oberfläche im Liquid-Glass-Look, eigenes App-Icon.
 - Installer: AppImage, .rpm, .deb (Linux) und Setup/MSI (Windows), gebaut per GitHub Actions.
 
-[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...HEAD
+[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.0...v0.2.1
