@@ -19,7 +19,8 @@ Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils
 | **Konflikte** | **Downloads dieser Sitzung** |
 | ![Konflikte](docs/screenshots/konflikte.jpg) | ![Download-Verlauf](docs/screenshots/downloads.jpg) |
 
-<p align="center"><img src="docs/screenshots/website-en.jpg" alt="Andere Website öffnen (englische Oberfläche)" width="70%"><br><em>„Andere Website“ mit Lesezeichen, hier mit englischer Oberfläche</em></p>
+| **„Andere Website“ mit Lesezeichen (englische Oberfläche)** | **Einstellungen: Sprache und Design** |
+| ![Andere Website öffnen](docs/screenshots/website-en.jpg) | ![Einstellungen](docs/screenshots/einstellungen.jpg) |
 
 <sub>Die Bilder stammen aus dem Demo-Modus, Mods und Pfade sind Beispieldaten.</sub>
 
@@ -35,14 +36,14 @@ Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils
 - **Sicherheitsprüfung:** Mods mit Programmen oder Skripten fürs Betriebssystem werden nicht ohne Nachfrage installiert (kein Virenscanner, siehe unten).
 - **Backup:** alle Mods samt Aktiv-Status exportieren und wieder einspielen.
 - **Anzeigenamen**, **Liste oder Kacheln** mit Vorschaubildern, Oberfläche auf **Deutsch und Englisch**.
-- **Einstellungen:** Sprache und Design (Milchglas, Klarglas, Dunkel; die letzten beiden zum Testen).
+- **Einstellungen:** Sprache und Design (Standard Dunkel, dazu Klarglas und das alte Milchglas).
 
 ## Ziele
 
 Was als Nächstes geplant ist, ohne festes Datum:
 
 - [x] **Einstellungsseite:** „⚙ Einstellungen“ unten links, mit Sprache und Design. Weitere Optionen kommen dazu.
-- [ ] **Designs (Test):** neben dem Milchglas-Standard gibt es „Klarglas“ (Lichtbrechung am Rand wie eine Linse) und „Dunkel“ zum Ausprobieren. Was davon bleibt und in welcher Form, ist noch offen.
+- [ ] **Designs:** „Dunkel“ ist jetzt Standard. „Klarglas“, „Milchglas“ und die beiden Listen-Varianten bleiben vorerst zum Vergleichen drin.
 - [ ] **Mod-Kategorien:** erkennen, ob ein Mod ein Fahrzeug, eine Karte oder etwas anderes ist, und danach filtern und sortieren.
 - [ ] **Fenstergröße merken:** Die App öffnet sich in der Größe, in der sie zuletzt geschlossen wurde.
 - [ ] **BeamMP (Idee, erst prüfen):** schauen, ob und wie sich BeamMP unterstützen lässt: Server-Mods und Plugins (Lua-Ressourcen) verwalten, bis hin zur kompletten Server-Einrichtung mit passenden Mods.
@@ -148,7 +149,8 @@ Ablage: Linux `~/.local/share/dev.pchocker.beamngmm/logs/`, Windows `%LOCALAPPDA
 Die Oberfläche gibt es auf Deutsch und Englisch. Standard ist die Systemsprache, unter
 „⚙ Einstellungen“ unten links lässt sie sich fest einstellen.
 
-Dort wird auch das Design gewählt. „Milchglas“ ist der Standard, „Klarglas“ und „Dunkel“ sind zum Testen:
+Dort wird auch das Design gewählt. Standard ist „Dunkel“, dazu gibt es „Klarglas“ und „Milchglas“ (das Aussehen bis 0.4).
+Bei Dunkel und Klarglas gilt:
 Die Lichtbrechung am Glasrand rechnet nicht die Browser-Engine live aus (WebKitGTK unter Linux kann das nicht),
 sondern sie wird einmal pro Fenstergröße aus dem festen Hintergrund berechnet und als Bild eingebacken.
 So sieht es unter Linux und Windows gleich aus. Auch die Buttons bekommen die eingebackene Brechung. Die Mod-Liste scrollt, deshalb gibt es dort in den

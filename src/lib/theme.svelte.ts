@@ -1,5 +1,5 @@
-// Designs (Test): "frost" = bisheriges Milchglas (Standard), "clear" = klares Glas mit Lichtbrechung,
-// "dark" = dunkles Design mit Glas. Die Lichtbrechung wird nicht live per CSS-Filter berechnet
+// Designs: "frost" = Milchglas (bis 0.4), "clear" = klares Glas mit Lichtbrechung,
+// "dark" = dunkles Design mit Glas (Standard). Die Lichtbrechung wird nicht live per CSS-Filter berechnet
 // (backdrop-filter: url(#svg) kann WebKitGTK nicht), sondern einmal pro Fenstergröße in ein Bild
 // "eingebacken": Hintergrund auf ein Canvas malen, für jede Glasfläche den Ausschnitt dahinter mit
 // verbogenem Rand (Linse) berechnen und als Hintergrundbild setzen. Läuft so in WebKitGTK und WebView2 gleich.
@@ -9,7 +9,9 @@ export const THEMES: Theme[] = ["frost", "clear", "dark"];
 
 const KEY = "theme";
 const stored = typeof localStorage !== "undefined" ? localStorage.getItem(KEY) : null;
-let current = $state<Theme>(THEMES.includes(stored as Theme) ? (stored as Theme) : "frost");
+// Standard ist "dark" (Nutzerwunsch); wer etwas anderes wählt, bekommt es fest gespeichert.
+export const DEFAULT_THEME: Theme = "dark";
+let current = $state<Theme>(THEMES.includes(stored as Theme) ? (stored as Theme) : DEFAULT_THEME);
 
 // Wie Listeneinträge/Kacheln (die scrollen) Glas bekommen:
 // "fake" = fester Hintergrund scheint durch + Lichtkante (billig), "webgl" = echte Brechung pro Scroll-Frame.
@@ -35,8 +37,7 @@ export function theme(): Theme {
 }
 export function setTheme(t: Theme) {
   current = t;
-  if (t === "frost") localStorage.removeItem(KEY);
-  else localStorage.setItem(KEY, t);
+  localStorage.setItem(KEY, t);
 }
 
 // ---------- Hintergrund ----------
@@ -59,7 +60,7 @@ const palettes: Record<Exclude<Theme, "frost">, Palette> = {
       { ...layout.b, color: "79,124,255", a: 0.62 },
       { ...layout.c, color: "47,211,166", a: 0.42 },
     ],
-    grid: 0.06,
+    grid: 0.07,
   },
   dark: {
     base: ["#11131d", "#040509"],
@@ -68,7 +69,7 @@ const palettes: Record<Exclude<Theme, "frost">, Palette> = {
       { ...layout.b, color: "52,86,214", a: 0.52 },
       { ...layout.c, color: "26,170,130", a: 0.34 },
     ],
-    grid: 0.03,
+    grid: 0.05,
   },
 };
 
@@ -88,14 +89,6 @@ function paintBackdrop(t: Exclude<Theme, "frost">, w: number, h: number, s: numb
   g.fillStyle = base;
   g.fillRect(0, 0, w, h);
 
-  // feines Raster: macht die Lichtbrechung am Rand überhaupt erst sichtbar
-  g.strokeStyle = `rgba(255,255,255,${p.grid})`;
-  g.lineWidth = 1;
-  g.beginPath();
-  for (let x = 0.5; x < w; x += 48) { g.moveTo(x, 0); g.lineTo(x, h); }
-  for (let y = 0.5; y < h; y += 48) { g.moveTo(0, y); g.lineTo(w, y); }
-  g.stroke();
-
   for (const b of p.blobs) {
     const cx = b.cx(w, h), cy = b.cy(w, h);
     const outer = b.r + BLUR * 1.3;
@@ -106,6 +99,26 @@ function paintBackdrop(t: Exclude<Theme, "frost">, w: number, h: number, s: numb
     grad.addColorStop(1, `rgba(${b.color},0)`);
     g.fillStyle = grad;
     g.fillRect(0, 0, w, h);
+  }
+  // Bögen mit Rille + Lichtlinie: Ohne klare Linien im Hintergrund sieht man keine Brechung
+  // (weiche Farbflecken sehen verbogen genauso aus wie vorher).
+  const cx = -w * 0.25, cy = h * 1.35;
+  const far = Math.hypot(w - cx, cy);
+  for (let rr = Math.hypot(w * 0.2, h * 0.5); rr < far; rr += 70) {
+    g.save();
+    g.beginPath();
+    g.arc(cx, cy, rr, 0, Math.PI * 2);
+    g.strokeStyle = `rgba(0,0,0,${p.grid * 3})`;
+    g.lineWidth = 9;
+    g.shadowColor = `rgba(0,0,0,${p.grid * 4})`;
+    g.shadowBlur = 14;
+    g.stroke();
+    g.restore();
+    g.beginPath();
+    g.arc(cx, cy, rr + 5, 0, Math.PI * 2);
+    g.strokeStyle = `rgba(200,230,255,${p.grid * 2.2})`;
+    g.lineWidth = 1.3;
+    g.stroke();
   }
   return c;
 }
@@ -134,9 +147,10 @@ export function backdropUrl(t: Theme): string {
 
 // ---------- Linse (eingebacken) ----------
 
-const BEVEL = 40; // Breite des „gewölbten“ Rands in CSS-Pixeln
-const STRENGTH = 1.1;
-const MAGNIFY = 0.985; // Fläche wirkt minimal vergrößert, wie eine flache Linse
+const BEVEL = 18; // Breite des „gewölbten“ Rands großer Flächen in CSS-Pixeln (schmal, sonst wirkt es kaputt)
+const STRENGTH = 0.9;
+const SMALL_MAX = 120; // bis zu dieser Höhe/Breite gilt eine Fläche als Button/Eintrag (Glasstab-Profil)
+const SMALL_STRENGTH = 1.6; // Buttons/Einträge: ganze Fläche gewölbt wie ein Glasstab
 
 function lensImage(t: Exclude<Theme, "frost">, el: HTMLElement): Promise<string | null> {
   const r = el.getBoundingClientRect();
@@ -151,8 +165,9 @@ function lensImage(t: Exclude<Theme, "frost">, el: HTMLElement): Promise<string 
   const hw = r.width / 2, hh = r.height / 2;
   const ix = hw - rad, iy = hh - rad;
   // kleine Flächen (Buttons) bekommen einen schmaleren Rand, sonst ist alles nur Rand
-  const bevel = Math.min(BEVEL, Math.min(r.width, r.height) * 0.45);
-  const mag = bevel < BEVEL ? 1 : MAGNIFY;
+  const small = Math.min(r.width, r.height) <= SMALL_MAX;
+  const bevel = small ? Math.min(r.width, r.height) * 0.5 : BEVEL;
+  const strength = small ? SMALL_STRENGTH : STRENGTH;
 
   for (let py = 0; py < oh; py++) {
     const y = (py + 0.5) / s;
@@ -176,11 +191,12 @@ function lensImage(t: Exclude<Theme, "frost">, el: HTMLElement): Promise<string 
         d = rad - ay;
         nx = 0; ny = Math.sign(qy0);
       }
-      const sx = r.left + hw + qx0 * mag, sy = r.top + hh + qy0 * mag;
+      const sx = r.left + x, sy = r.top + y;
       let ox = 0, oy = 0;
       if (d < bevel) {
         const k = 1 - Math.max(d, 0) / bevel;
-        const amt = bevel * STRENGTH * k * k;
+        // große Flächen: k³ für einen weichen Übergang ohne sichtbare Knickkante
+        const amt = bevel * strength * (small ? k * k : k * k * k);
         ox = nx * amt; oy = ny * amt;
       }
       const i = (py * ow + px) * 4;
@@ -337,7 +353,7 @@ void main() {
   else { d = rad - a.y; n = vec2(0.0, sg.y); }
   if (d < 0.0) discard;
   float k = 1.0 - clamp(d / bevel, 0.0, 1.0);
-  vec2 off = n * bevel * 1.1 * k * k;
+  vec2 off = n * bevel * 1.6 * k * k;
   vec2 p = vPos;
   float r = texture2D(tex, (p + off * 0.88) / vp).r;
   float g = texture2D(tex, (p + off) / vp).g;
@@ -447,7 +463,7 @@ export function listGlassAction(list: HTMLElement, opts: { theme: Theme; mode: L
       const rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
       gl.uniform4f(loc.rect, r.left, r.top, r.width, r.height);
       gl.uniform1f(loc.rad, rad);
-      gl.uniform1f(loc.bevel, Math.min(BEVEL * 0.6, Math.min(r.width, r.height) * 0.45));
+      gl.uniform1f(loc.bevel, Math.min(r.width, r.height) * 0.5);
       const x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1]), gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, 6);

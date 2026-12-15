@@ -19,7 +19,8 @@ AI notice: This project was created with AI assistance. Most of the code and doc
 | **Conflicts** | **Downloads this session** |
 | ![Conflicts](docs/screenshots/en-conflicts.jpg) | ![Download history](docs/screenshots/en-downloads.jpg) |
 
-<p align="center"><img src="docs/screenshots/website-en.jpg" alt="Open another website" width="70%"><br><em>"Other website" with bookmarks</em></p>
+| **"Other website" with bookmarks** | **Settings: language and design** |
+| ![Open another website](docs/screenshots/website-en.jpg) | ![Settings](docs/screenshots/en-settings.jpg) |
 
 <sub>Screenshots are from demo mode, mods and paths are sample data.</sub>
 
@@ -35,14 +36,14 @@ AI notice: This project was created with AI assistance. Most of the code and doc
 - **Safety check:** mods with programs or scripts for the operating system are not installed without asking (no virus scanner, see below).
 - **Backup:** export all mods including their enabled state, and restore them.
 - **Display names**, **list or tiles** with preview images, UI in **English and German**.
-- **Settings:** language and design (frosted, clear glass, dark; the last two are experimental).
+- **Settings:** language and design (dark by default, clear glass and the old frosted look are available too).
 
 ## Roadmap
 
 Planned next, no fixed dates:
 
 - [x] **Settings page:** "⚙ Settings" at the bottom left, with language and design. More options will follow.
-- [ ] **Designs (test):** besides the frosted default there are "Clear glass" (lens-like refraction at the edges) and "Dark" to try out. Which one stays, and in what form, is still open.
+- [ ] **Designs:** "Dark" is the default now. "Clear glass", "Frosted" and the two list variants stay available for comparison for the time being.
 - [ ] **Mod categories:** detect whether a mod is a vehicle, a map or something else, and filter and sort by it.
 - [ ] **Remember window size:** the app opens at the size it was last closed with.
 - [ ] **BeamMP (idea, needs research):** check whether and how BeamMP can be supported: managing server mods and plugins (Lua resources), up to setting up a complete server with compatible mods.
@@ -146,7 +147,8 @@ Locations: Linux `~/.local/share/dev.pchocker.beamngmm/logs/`, Windows `%LOCALAP
 The UI is available in English and German. It follows the system language by default; you can pick one
 under "⚙ Settings" at the bottom left.
 
-The design is chosen there too. "Frosted" is the default. "Clear glass" and "Dark" are experimental:
+The design is chosen there too. "Dark" is the default, "Clear glass" and "Frosted" (the look up to 0.4) can be picked.
+In Dark and Clear glass
 the refraction at the glass edges is not calculated live by the browser engine (WebKitGTK on Linux can't
 do that), it is computed once per window size from the static background and baked into an image.
 That way it looks the same on Linux and Windows. Buttons get the baked-in refraction too. The mod list scrolls, so it offers two variants
