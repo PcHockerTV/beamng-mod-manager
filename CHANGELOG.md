@@ -7,16 +7,16 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Changed
-- **Anonymous logs:** user name and user folders (`/home/<name>`, `/run/media/<name>`, `C:\Users\<name>` and so on) are removed from the log automatically, also from log files of older versions. The file can be attached to bug reports without checking it first.
-
-## [0.4.0] – 2026-12-14
+## [0.4.0] – 2026-12-15
 
 ### Added
 - **Safety check for downloads:** mods containing programs or scripts for the operating system (.exe, .dll, .bat, .ps1 and the like, also when disguised as another file type) are no longer installed automatically. A warning shows what was found, with "Install anyway" or "Discard". Zips with paths that would escape the mods folder, and zip bombs, are always rejected.
 - **Hints in "Conflicts & problems":** installed mods with programs, and Lua code using functions mods rarely need (os.execute, io.popen, ffi, obfuscated code, web addresses), are listed. The Lua hints are only hints and can be ignored.
 - **VirusTotal lookup:** "⋯" → "Look up on VirusTotal" opens the search for the file's SHA-256 checksum in the browser. Nothing is uploaded. The checksum of every download is written to the log.
 - The safety check only looks for obvious warning signs and is not a virus scanner. "Nothing found" does not mean "safe".
+
+### Changed
+- **Anonymous logs:** user name and user folders (`/home/<name>`, `/run/media/<name>`, `C:\Users\<name>` and so on) are removed from the log automatically, also from log files of older versions. The file can be attached to bug reports without checking it first.
 
 ## [0.3.0] – 2026-12-14
 

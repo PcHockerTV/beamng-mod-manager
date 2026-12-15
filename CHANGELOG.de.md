@@ -7,16 +7,16 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
-### Geändert
-- **Anonyme Logs:** Benutzername und Benutzerordner (`/home/<name>`, `/run/media/<name>`, `C:\Users\<name>` usw.) werden automatisch aus dem Log entfernt, auch aus Logdateien älterer Versionen. Die Datei kann ohne vorheriges Durchsehen an Fehlerberichte angehängt werden.
-
-## [0.4.0] – 2026-12-14
+## [0.4.0] – 2026-12-15
 
 ### Neu
 - **Sicherheitsprüfung für Downloads:** Mods mit Programmen oder Skripten fürs Betriebssystem (.exe, .dll, .bat, .ps1 und Ähnliches, auch als andere Dateiart getarnt) werden nicht mehr automatisch installiert. Eine Warnung zeigt, was gefunden wurde, mit „Trotzdem installieren“ oder „Verwerfen“. Zips mit Pfaden, die aus dem Mod-Ordner ausbrechen würden, und Zip-Bomben werden immer abgelehnt.
 - **Hinweise in „Konflikte & Probleme“:** installierte Mods mit Programmen und Lua-Code mit Funktionen, die Mods selten brauchen (os.execute, io.popen, ffi, verschleierter Code, Web-Adressen), werden aufgelistet. Die Lua-Hinweise sind nur Hinweise und lassen sich ignorieren.
 - **VirusTotal-Suche:** „⋯“ → „Bei VirusTotal nachsehen“ öffnet die Suche nach der SHA-256-Prüfsumme der Datei im Browser. Hochgeladen wird nichts. Die Prüfsumme jedes Downloads steht im Log.
 - Die Sicherheitsprüfung sucht nur nach offensichtlichen Warnzeichen und ersetzt keinen Virenscanner. „Nichts gefunden“ heißt nicht „sicher“.
+
+### Geändert
+- **Anonyme Logs:** Benutzername und Benutzerordner (`/home/<name>`, `/run/media/<name>`, `C:\Users\<name>` usw.) werden automatisch aus dem Log entfernt, auch aus Logdateien älterer Versionen. Die Datei kann ohne vorheriges Durchsehen an Fehlerberichte angehängt werden.
 
 ## [0.3.0] – 2026-12-14
 
