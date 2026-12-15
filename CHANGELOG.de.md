@@ -7,6 +7,10 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+### Behoben
+- **Sicherheitsprüfung: Fehlalarm bei `.bin`-Dateien.** Karten legen Rohdaten wie Höhen- oder Tiefenkarten als `.bin` ab, das wurde als Programm gemeldet und in Quarantäne geschoben. `.bin` wird nicht mehr nach der Endung bewertet. Echte Programme mit dieser Endung fallen trotzdem auf, weil bei jeder Datei der Kopf auf Windows- (MZ) und Linux-Programme (ELF) geprüft wird.
+- Entpackte Mod-Ordner (keine Zip) werden unter „Konflikte & Probleme“ jetzt auch am Dateikopf geprüft, nicht nur an der Endung. Ein getarntes Programm fällt dort also ebenfalls auf.
+
 ## [0.5.0] – 2026-12-15
 
 ### Neu

@@ -7,6 +7,10 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- **Safety check: false alarm on `.bin` files.** Maps store raw data such as height or depth maps as `.bin`, which was reported as a program and quarantined. `.bin` is no longer judged by its extension. Real programs with that extension are still caught, because every file's header is checked for Windows (MZ) and Linux (ELF) programs.
+- Unpacked mod folders (not zips) in "Conflicts & problems" are now also checked by file header, not just by extension, so a disguised program is found there as well.
+
 ## [0.5.0] – 2026-12-15
 
 ### Added
