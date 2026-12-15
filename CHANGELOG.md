@@ -7,21 +7,21 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.0] – 2026-12-15
+
+### Added
+- **Settings:** "⚙ Settings" at the bottom left. The language switch moved there.
+- **New designs:** "Dark" (new default) and "Clear glass" next to the old "Frosted" look. The glass refraction is pre-computed from the static background, so it looks the same in WebKitGTK (Linux) and WebView2 (Windows). Buttons, search field and tabs get it too. The choice is saved.
+- **Glass in the mod list (Settings):** "Almost glass" lets the background show through with a light edge (default, practically free). "Real refraction (WebGL)" recalculates the bent edge of every visible entry while scrolling and falls back to almost glass if WebGL is not available.
+
 ### Changed
-- **"Dark" with "Almost glass" in the list is the new default design.** Frosted and Clear glass can still be picked in Settings.
+- **"Dark" with "Almost glass" is the default design.** Frosted and Clear glass can still be picked in Settings.
+- The background in Dark and Clear glass has curved lines, so the refraction is actually visible. Buttons and list entries bend like a glass rod, large panels only get a narrow, soft edge.
+- Selects no longer fall back to the white system look in WebKitGTK.
 - New README screenshots in the dark design.
 
 ### Fixed
 - **AppImage:** "Open mods folder", "Logs" and the VirusTotal lookup failed with `xdg-open … ExitStatus(1024)`. The AppImage passed its own library and data paths on to the file manager or browser, which then crashed. They are now started with a clean environment. The .rpm/.deb packages and Windows were not affected.
-
-### Changed (design details)
-- **Clear glass / Dark:** the background now has curved lines instead of the faint grid, so the refraction is actually visible. Buttons and list entries bend across their whole height like a glass rod, large panels only get a narrow, soft edge (a wide one looked broken). Selects no longer fall back to the white system look in WebKitGTK.
-
-### Added
-- **Settings:** "⚙ Settings" at the bottom left. The language switch moved there.
-- **Designs (experimental):** besides the frosted default you can try "Clear glass" (clear glass whose edge bends the background like a lens, with slight colour fringes) and "Dark" (dark background with tinted glass and the same refraction). The refraction is pre-computed from the static background, so it works the same in WebKitGTK (Linux) and WebView2 (Windows). The choice is saved.
-- **Glass buttons:** in both new designs, buttons, search field and tabs get the baked-in refraction too.
-- **Glass in the mod list (experimental, Settings):** "Almost glass" lets the background show through with a light edge (default, practically free). "Real refraction (WebGL)" recalculates the bent edge of every visible entry while scrolling; it falls back to almost glass if WebGL is not available.
 
 ## [0.4.0] – 2026-12-15
 
@@ -94,7 +94,8 @@ First version.
 - "Liquid glass" UI, custom app icon.
 - Installers: AppImage, .rpm, .deb (Linux) and setup/MSI (Windows), built with GitHub Actions.
 
-[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.0...v0.2.1
