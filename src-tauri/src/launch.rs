@@ -20,7 +20,8 @@ fn xdg_open_clean(target: &std::ffi::OsStr, appdir: &str) -> Result<(), String> 
     cmd.arg(target).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
     for (k, v) in std::env::vars_os() {
         let (Some(k), Some(v)) = (k.to_str(), v.to_str()) else { continue };
-        if matches!(k, "APPDIR" | "APPIMAGE" | "ARGV0" | "OWD") {
+        // GTK_THEME setzt das AppImage leer ("Custom themes are broken"), das soll der Dateimanager nicht erben
+        if matches!(k, "APPDIR" | "APPIMAGE" | "ARGV0" | "OWD") || (k == "GTK_THEME" && v.is_empty()) {
             cmd.env_remove(k);
             continue;
         }
