@@ -8,10 +8,12 @@ use std::io::Read;
 use std::path::Path;
 
 /// Dateiendungen, die ein BeamNG-Mod nie braucht: Programme und Skripte fürs Betriebssystem.
-/// (.js fehlt absichtlich: Oberflächen-Mods bringen JavaScript für die Spiel-UI mit.)
+/// (.js fehlt absichtlich: Oberflächen-Mods bringen JavaScript für die Spiel-UI mit.
+/// .bin auch: Karten legen dort Rohdaten ab (Höhen-/Tiefenkarten). Echte Programme mit
+/// .bin-Endung fängt die MZ/ELF-Kopfprüfung trotzdem.)
 const EXEC_EXT: &[&str] = &[
     "exe", "dll", "sys", "drv", "ocx", "cpl", "scr", "com", "pif", "msi", "msp", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "jse", "wsf", "wsh",
-    "hta", "reg", "lnk", "jar", "apk", "sh", "bash", "run", "appimage", "so", "dylib", "elf", "bin", "application",
+    "hta", "reg", "lnk", "jar", "apk", "sh", "bash", "run", "appimage", "so", "dylib", "elf", "application",
 ];
 
 const MAX_TOTAL: u64 = 64 * 1024 * 1024 * 1024;
@@ -29,6 +31,31 @@ pub fn is_exec_name(name: &str) -> bool {
 /// Windows-Programm (MZ) oder Linux-Programm (ELF), egal wie die Datei heißt
 fn is_exec_magic(head: &[u8]) -> bool {
     head.starts_with(b"MZ") || head.starts_with(b"\x7fELF")
+}
+
+/// Sucht in einem entpackten Mod-Ordner nach Programmen (Name oder Inhalt), Pfade relativ zum Ordner
+pub fn scan_dir(root: &Path) -> Vec<String> {
+    fn walk(base: &Path, dir: &Path, out: &mut Vec<String>) {
+        let Ok(rd) = fs::read_dir(dir) else { return };
+        let mut entries: Vec<_> = rd.flatten().map(|e| e.path()).collect();
+        entries.sort();
+        for p in entries {
+            if p.is_dir() {
+                walk(base, &p, out);
+                continue;
+            }
+            let Ok(rel) = p.strip_prefix(base) else { continue };
+            let rel = rel.to_string_lossy().replace('\\', "/");
+            let mut head = [0u8; 4];
+            let n = fs::File::open(&p).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
+            if is_exec_name(&rel) || is_exec_magic(&head[..n]) {
+                out.push(rel);
+            }
+        }
+    }
+    let mut out = vec![];
+    walk(root, root, &mut out);
+    out
 }
 
 pub fn unsafe_path(name: &str) -> bool {
@@ -172,6 +199,30 @@ mod tests {
             ("art/real.png", b"\x89PNG"),
         ]);
         assert_eq!(scan_zip(&z).unwrap().executables, vec!["tools/setup.EXE", "art/fake.png"]);
+    }
+
+    #[test]
+    fn raw_bin_data_is_not_a_program() {
+        // Echtes Beispiel: Tiefenkarte einer Karten-Mod, Rohdaten ohne Programmkopf
+        let t = tempfile::tempdir().unwrap();
+        let z = t.path().join("m.zip");
+        make_zip(&z, &[
+            ("levels/east_coast/groundModels/depth_baseline.bin", b"\xff\xfe\xff\x00"),
+            ("levels/east_coast/sneaky.bin", b"MZ\x90\x00"),
+            ("levels/east_coast/also_sneaky.bin", b"\x7fELF"),
+        ]);
+        assert_eq!(scan_zip(&z).unwrap().executables, vec!["levels/east_coast/sneaky.bin", "levels/east_coast/also_sneaky.bin"]);
+    }
+
+    #[test]
+    fn scans_unpacked_folders_by_name_and_content() {
+        let t = tempfile::tempdir().unwrap();
+        let d = t.path();
+        fs::create_dir_all(d.join("levels/map/groundModels")).unwrap();
+        fs::write(d.join("levels/map/groundModels/depth.bin"), b"\xff\xfe\xff\x00").unwrap();
+        fs::write(d.join("levels/map/fake.png"), b"MZ\x90\x00").unwrap();
+        fs::write(d.join("levels/map/run.bat"), b"echo").unwrap();
+        assert_eq!(scan_dir(d), vec!["levels/map/fake.png", "levels/map/run.bat"]);
     }
 
     #[test]

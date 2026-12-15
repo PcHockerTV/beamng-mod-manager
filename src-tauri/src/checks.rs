@@ -140,7 +140,7 @@ fn check_mod(m: &ModInfo) -> Vec<Problem> {
             Err(_) => out.push(p("unsafe_zip", vec![])),
         }
     } else {
-        let ex: Vec<String> = c.files.iter().filter(|f| crate::security::is_exec_name(f)).take(10).cloned().collect();
+        let ex: Vec<String> = crate::security::scan_dir(&m.path).into_iter().take(10).collect();
         if !ex.is_empty() {
             out.push(p("executables", ex));
         }
