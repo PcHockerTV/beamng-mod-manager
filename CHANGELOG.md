@@ -8,7 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Changed
-- **Clear glass / Dark:** the background now has curved lines instead of the faint grid, so the refraction is actually visible. Buttons and list entries bend across their whole height like a glass rod, large panels get a wider, stronger edge.
+- **Clear glass / Dark:** the background now has curved lines instead of the faint grid, so the refraction is actually visible. Buttons and list entries bend across their whole height like a glass rod, large panels only get a narrow, soft edge (a wide one looked broken). Selects no longer fall back to the white system look in WebKitGTK.
 
 ### Added
 - **Settings:** "⚙ Settings" at the bottom left. The language switch moved there.

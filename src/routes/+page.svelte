@@ -1535,4 +1535,5 @@
   :global(:root[data-theme="clear"]) .list .row, :global(:root[data-theme="clear"]) .list .tile { border-color: rgba(255, 255, 255, 0.3); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -1px 0 rgba(255, 255, 255, 0.08), 0 6px 18px rgba(0, 0, 0, 0.18); }
   :global(:root[data-theme="dark"]) .list .row, :global(:root[data-theme="dark"]) .list .tile { border-color: rgba(255, 255, 255, 0.12); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14), 0 6px 18px rgba(0, 0, 0, 0.35); }
   :global(.list.gl-on) .tile:hover { transform: none; }
+  .profile-select, .set-select { -webkit-appearance: none; appearance: none; background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%); background-position: calc(100% - 16px) 50%, calc(100% - 11px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 28px; color: #f4f6fb; }
 </style>

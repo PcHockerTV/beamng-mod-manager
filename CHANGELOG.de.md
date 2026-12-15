@@ -8,7 +8,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 ## [Unveröffentlicht]
 
 ### Geändert
-- **Klarglas / Dunkel:** Der Hintergrund hat jetzt geschwungene Linien statt des schwachen Rasters, damit man die Lichtbrechung auch wirklich sieht. Buttons und Listeneinträge biegen über die ganze Höhe wie ein Glasstab, große Flächen bekommen einen breiteren, stärkeren Rand.
+- **Klarglas / Dunkel:** Der Hintergrund hat jetzt geschwungene Linien statt des schwachen Rasters, damit man die Lichtbrechung auch wirklich sieht. Buttons und Listeneinträge biegen über die ganze Höhe wie ein Glasstab, große Flächen bekommen nur einen schmalen, weichen Rand (ein breiter sah kaputt aus). Auswahlfelder fallen in WebKitGTK nicht mehr auf das weiße System-Aussehen zurück.
 
 ### Neu
 - **Einstellungen:** „⚙ Einstellungen“ unten links. Die Sprachauswahl ist dorthin umgezogen.

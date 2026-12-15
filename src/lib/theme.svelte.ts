@@ -146,10 +146,10 @@ export function backdropUrl(t: Theme): string {
 
 // ---------- Linse (eingebacken) ----------
 
-const BEVEL = 60; // Breite des „gewölbten“ Rands großer Flächen in CSS-Pixeln
-const STRENGTH = 1.25;
+const BEVEL = 18; // Breite des „gewölbten“ Rands großer Flächen in CSS-Pixeln (schmal, sonst wirkt es kaputt)
+const STRENGTH = 0.9;
+const SMALL_MAX = 120; // bis zu dieser Höhe/Breite gilt eine Fläche als Button/Eintrag (Glasstab-Profil)
 const SMALL_STRENGTH = 1.6; // Buttons/Einträge: ganze Fläche gewölbt wie ein Glasstab
-const MAGNIFY = 0.985; // Fläche wirkt minimal vergrößert, wie eine flache Linse
 
 function lensImage(t: Exclude<Theme, "frost">, el: HTMLElement): Promise<string | null> {
   const r = el.getBoundingClientRect();
@@ -164,10 +164,9 @@ function lensImage(t: Exclude<Theme, "frost">, el: HTMLElement): Promise<string 
   const hw = r.width / 2, hh = r.height / 2;
   const ix = hw - rad, iy = hh - rad;
   // kleine Flächen (Buttons) bekommen einen schmaleren Rand, sonst ist alles nur Rand
-  const small = Math.min(r.width, r.height) < 2 * BEVEL;
+  const small = Math.min(r.width, r.height) <= SMALL_MAX;
   const bevel = small ? Math.min(r.width, r.height) * 0.5 : BEVEL;
   const strength = small ? SMALL_STRENGTH : STRENGTH;
-  const mag = small ? 1 : MAGNIFY;
 
   for (let py = 0; py < oh; py++) {
     const y = (py + 0.5) / s;
@@ -191,11 +190,12 @@ function lensImage(t: Exclude<Theme, "frost">, el: HTMLElement): Promise<string 
         d = rad - ay;
         nx = 0; ny = Math.sign(qy0);
       }
-      const sx = r.left + hw + qx0 * mag, sy = r.top + hh + qy0 * mag;
+      const sx = r.left + x, sy = r.top + y;
       let ox = 0, oy = 0;
       if (d < bevel) {
         const k = 1 - Math.max(d, 0) / bevel;
-        const amt = bevel * strength * k * k;
+        // große Flächen: k³ für einen weichen Übergang ohne sichtbare Knickkante
+        const amt = bevel * strength * (small ? k * k : k * k * k);
         ox = nx * amt; oy = ny * amt;
       }
       const i = (py * ow + px) * 4;
@@ -462,7 +462,7 @@ export function listGlassAction(list: HTMLElement, opts: { theme: Theme; mode: L
       const rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
       gl.uniform4f(loc.rect, r.left, r.top, r.width, r.height);
       gl.uniform1f(loc.rad, rad);
-      gl.uniform1f(loc.bevel, Math.min(BEVEL, Math.min(r.width, r.height) * 0.5));
+      gl.uniform1f(loc.bevel, Math.min(r.width, r.height) * 0.5);
       const x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1]), gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, 6);
