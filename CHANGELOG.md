@@ -7,6 +7,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.5.1] – 2026-12-15
+
 ### Fixed
 - **Safety check: false alarm on `.bin` files.** Maps store raw data such as height or depth maps as `.bin`, which was reported as a program and quarantined. `.bin` is no longer judged by its extension. Real programs with that extension are still caught, because every file's header is checked for Windows (MZ) and Linux (ELF) programs.
 - Unpacked mod folders (not zips) in "Conflicts & problems" are now also checked by file header, not just by extension, so a disguised program is found there as well.
@@ -98,7 +100,8 @@ First version.
 - "Liquid glass" UI, custom app icon.
 - Installers: AppImage, .rpm, .deb (Linux) and setup/MSI (Windows), built with GitHub Actions.
 
-[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.2.1...v0.3.0
