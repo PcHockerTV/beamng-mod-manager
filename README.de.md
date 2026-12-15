@@ -136,7 +136,9 @@ Mods am besten nur von der Seite ihrer Ersteller laden.
 
 Die App schreibt eine Logdatei (`beamng-mod-manager.log`, max. 2 MB, die letzten 3 bleiben): Start und Version,
 gefundene Installationen, Downloads, Installationen, Profilwechsel und jeden Fehler. „Logs“ unten links öffnet den Ordner.
-Bei Fehlerberichten bitte die Datei anhängen. Sie enthält Ordnerpfade (und damit den Benutzernamen), sonst keine persönlichen Daten.
+Bei Fehlerberichten bitte die Datei anhängen. Benutzername und Benutzerordner werden automatisch entfernt, bevor etwas in der Datei landet
+(`/home/<name>` → `~`, `C:\Users\<name>` → `%USERPROFILE%`, andere Benutzerordner und der Benutzername selbst → `<user>`),
+auch in Logdateien älterer Versionen beim nächsten Start.
 Ablage: Linux `~/.local/share/dev.pchocker.beamngmm/logs/`, Windows `%LOCALAPPDATA%\dev.pchocker.beamngmm\logs\`.
 
 ## Sprache

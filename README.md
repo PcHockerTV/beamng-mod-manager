@@ -134,7 +134,9 @@ Download mods only from their creators' own pages.
 
 The app writes a log file (`beamng-mod-manager.log`, max. 2 MB, the last 3 files are kept): start and version,
 detected installations, downloads, installs, profile switches and every error. "Logs" at the bottom left opens the folder.
-Please attach the file to bug reports. It contains folder paths (and therefore your user name), but no other personal data.
+Please attach the file to bug reports. Your user name and home folder are removed automatically before anything is written
+(`/home/<name>` → `~`, `C:\Users\<name>` → `%USERPROFILE%`, other user folders and the bare user name → `<user>`),
+also from log files of older versions on the next start.
 Locations: Linux `~/.local/share/dev.pchocker.beamngmm/logs/`, Windows `%LOCALAPPDATA%\dev.pchocker.beamngmm\logs\`.
 
 ## Language
