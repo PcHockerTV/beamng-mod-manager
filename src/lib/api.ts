@@ -342,3 +342,49 @@ export async function virusTotalHash(hash: string): Promise<void> {
   if (inTauri) await invoke("virustotal_hash", { hash });
   else window.open(`https://www.virustotal.com/gui/file/${hash}`);
 }
+
+// ---- Aufräumen ----
+export type CleanupCategory = "cache" | "shaderCache" | "oldVersion" | "backup" | "logs" | "mods" | "profilePool";
+export interface CleanupItem {
+  id: string;
+  userFolder: string;
+  category: CleanupCategory;
+  label: string;
+  paths: string[];
+  sizeBytes: number;
+  files: number;
+  preselect: boolean;
+}
+export interface CleanupResult {
+  deleted: number;
+  freedBytes: number;
+  errors: string[];
+  poolsRemoved: string[];
+}
+function demoCleanup(userFolders: string[]): CleanupItem[] {
+  const out: CleanupItem[] = [];
+  for (const uf of userFolders) {
+    const base = uf.replace(/\/current$/, "");
+    const it = (category: CleanupCategory, label: string, path: string, sizeBytes: number, files: number, preselect: boolean) =>
+      out.push({ id: path, userFolder: uf, category, label, paths: [path], sizeBytes, files, preselect });
+    it("cache", "temp", `${uf}/temp`, 3_400_000_000, 18_200, true);
+    it("logs", "3 ×", `${uf}#logs`, 4_200_000, 3, true);
+    it("mods", "mods", `${uf}/mods`, 1_620_000_000, 5, false);
+    it("oldVersion", "0.33", `${base}/0.33`, 2_100_000_000, 9_100, true);
+    it("oldVersion", "0.32", `${base}/0.32`, 1_800_000_000, 8_400, true);
+    it("backup", "backup_2025-02-03_0.34", `${base}/backup_2025-02-03_0.34`, 230_000_000, 41, false);
+    if (uf.includes("compatdata")) it("shaderCache", "284160", uf.replace(/compatdata\/.*/, "shadercache/284160"), 900_000_000, 12, false);
+  }
+  return out;
+}
+export async function scanCleanup(userFolders: string[], allUserFolders: string[]): Promise<CleanupItem[]> {
+  if (!inTauri) return demoCleanup(userFolders);
+  return invoke("scan_cleanup", { userFolders, allUserFolders });
+}
+export async function runCleanup(ids: string[], userFolders: string[], allUserFolders: string[], toTrash: boolean): Promise<CleanupResult> {
+  if (!inTauri) {
+    const items = demoCleanup(userFolders).filter((i) => ids.includes(i.id));
+    return { deleted: items.length, freedBytes: items.reduce((a, i) => a + i.sizeBytes, 0), errors: [], poolsRemoved: [] };
+  }
+  return invoke("run_cleanup", { ids, userFolders, allUserFolders, toTrash });
+}

@@ -3,6 +3,7 @@ mod anon;
 mod backup;
 mod bookmarks;
 mod checks;
+mod cleanup;
 mod browser;
 mod conflicts;
 mod detect;
@@ -698,6 +699,49 @@ async fn update_mod_inner(app: tauri::AppHandle, mods_folder: String, file_name:
 // ---- Log ----
 
 /// Meldungen aus der Oberfläche (Fehler, die als Hinweis angezeigt wurden) ins Log schreiben.
+// ---- Aufräumen ----
+
+fn to_paths(v: &[String]) -> Vec<PathBuf> {
+    v.iter().map(PathBuf::from).collect()
+}
+
+/// Was lässt sich bei diesen User-Ordnern aufräumen? `all_user_folders`: alle bekannten, die tabu sind.
+#[tauri::command]
+async fn scan_cleanup(user_folders: Vec<String>, all_user_folders: Vec<String>) -> Result<Vec<cleanup::CleanupItem>, String> {
+    tauri::async_runtime::spawn_blocking(move || cleanup::scan(&to_paths(&user_folders), &to_paths(&all_user_folders)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn run_cleanup(app: tauri::AppHandle, ids: Vec<String>, user_folders: Vec<String>, all_user_folders: Vec<String>, to_trash: bool) -> Result<cleanup::CleanupResult, String> {
+    manage::ensure_not_running()?;
+    tauri::async_runtime::spawn_blocking(move || {
+        log::info!("Aufräumen: {} Einträge, Papierkorb: {to_trash}", ids.len());
+        let res = cleanup::delete(&ids, &to_paths(&user_folders), &to_paths(&all_user_folders), to_trash);
+        // Parkplatz weg -> Profile dieser Installation zurücksetzen, sonst zeigen sie ins Leere
+        if !res.pools_removed.is_empty() {
+            let state = app.state::<AppState>();
+            let _g = state.profile_lock.lock().unwrap();
+            if let Ok(file) = profiles_file(&app) {
+                let mut all = profiles::load(&file);
+                for uf in &res.pools_removed {
+                    all.remove(&PathBuf::from(uf).join("mods").to_string_lossy().into_owned());
+                }
+                if let Err(e) = profiles::save(&file, &all) {
+                    log::warn!("Profile zurücksetzen: {e}");
+                }
+            }
+        }
+        for e in &res.errors {
+            log::warn!("Aufräumen: {e}");
+        }
+        Ok(res)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[tauri::command]
 fn log_message(level: String, message: String) {
     let msg: String = message.chars().take(4000).collect();
@@ -823,7 +867,9 @@ pub fn run() {
             add_bookmark,
             remove_bookmark,
             check_updates,
-            update_mod
+            update_mod,
+            scan_cleanup,
+            run_cleanup
         ])
         .run(tauri::generate_context!())
         .expect("Fehler beim Starten der Anwendung");

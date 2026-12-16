@@ -7,6 +7,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- **Clean up** (Settings → "Clean up …"): deletes what the launcher's support tools would on Windows, which you can't reach on Linux because the game starts right away. Lists cache (`temp/`), user folders of old game versions, update backups and other folders next to `current/`, logs and crash dumps, the Steam shader cache (Proton only), parked profile mods and, if you really want, all mods. Each entry with its size and a checkbox. Only cache, old versions and logs are ticked by default. Works for all installations at once or for just one (Linux native or Proton). Deleting needs a second confirmation, is locked while BeamNG runs and can optionally go to the trash instead.
+
 ## [0.5.1] – 2026-12-15
 
 ### Fixed

@@ -7,6 +7,9 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+### Neu
+- **Aufräumen** (Einstellungen → „Aufräumen …“): löscht, was unter Windows die Support-Tools des Launchers erledigen, an die man unter Linux nicht rankommt, weil das Spiel direkt startet. Listet Cache (`temp/`), User-Ordner alter Spielversionen, Update-Backups und sonstige Ordner neben `current/`, Logs und Absturzberichte, den Steam-Shader-Cache (nur Proton), geparkte Profil-Mods und, wenn man wirklich will, alle Mods. Jeder Eintrag mit Größe und Haken. Vorausgewählt sind nur Cache, alte Versionen und Logs. Geht für alle Installationen auf einmal oder nur für eine (Linux nativ oder Proton). Löschen braucht eine zweite Bestätigung, ist gesperrt, solange BeamNG läuft, und kann wahlweise in den Papierkorb gehen.
+
 ## [0.5.1] – 2026-12-15
 
 ### Behoben

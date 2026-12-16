@@ -34,6 +34,7 @@ AI notice: This project was created with AI assistance. Most of the code and doc
 - **Updates** for mods from beamng.com, **install a zip file** from disk.
 - **Install target:** Linux native, Proton or both. Mods can be copied between installations.
 - **Safety check:** mods with programs or scripts for the operating system are not installed without asking (no virus scanner, see below).
+- **Clean up:** delete cache, old version folders, update backups and logs (optionally all mods), per installation or for all, with a checklist and sizes.
 - **Backup:** export all mods including their enabled state, and restore them.
 - **Display names**, **list or tiles** with preview images, UI in **English and German**.
 - **Settings:** language and design (dark by default, clear glass and the old frosted look are available too).
@@ -92,6 +93,25 @@ new vehicles (with a main part) without `info.json` or without a configuration (
 `main.level.json`/`.mis` or without `info.json`, `.rar`/`.7z` files and stray folders in `mods/`. Parts and
 configuration packs for existing vehicles and add-ons for existing maps are not flagged. Conflicts and problems
 can be ignored and shown again (`<app data>/ignored.json`).
+
+## Clean up
+
+On Windows the BeamNG launcher can clear the cache, on Linux the game starts straight away and you never
+see it. "⚙ Settings → Clean up …" lists what can go, with size and a checkbox per entry:
+
+| Entry | Where | Ticked by default |
+|---|---|---|
+| Cache | `current/temp/` (and old `cache*` folders) | yes |
+| Old version folders | `BeamNG.drive/0.xx/` next to `current/`, and the older `…/BeamNG.drive/0.xx/` layout | yes |
+| Logs & crash reports | `*.log`, `*.dmp` in the user folder | yes |
+| Shader cache (Proton only) | `steamapps/shadercache/284160/` | no |
+| Backups & other folders | `current/backup/` and unknown folders next to `current/` (e.g. update backups) | no |
+| Parked profile mods | `BeamNG.drive/bmm-profiles/current/` | no |
+| All mods | the whole `mods/` folder | no |
+
+Choose "All" or a single installation (Linux native / Proton). Settings, vehicle configs, replays and
+screenshots are never touched, and neither is any detected user folder. Deleting asks a second time,
+is locked while BeamNG runs and deletes for good unless you tick "move to trash".
 
 ## Backup
 
