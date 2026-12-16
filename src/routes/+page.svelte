@@ -10,7 +10,7 @@
     getDownloads, clearDownloads, onDownloadsChanged, type DownloadEntry,
     getProfiles, switchProfile, createProfile, renameProfile, deleteProfile, assignProfile, relPath, type InstallProfiles, type Profile,
     findProblems, getIgnored, setIgnored, type Problem,
-    logMessage, openLogFolder,
+    logMessage, openLogFolder, scanCleanup, runCleanup, type CleanupItem, type CleanupCategory,
     getQuarantine, resolveQuarantine, onQuarantineChanged, virusTotal, virusTotalHash, type Quarantined,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
@@ -359,6 +359,68 @@
   function showToast(msg: string) {
     toast = msg;
     setTimeout(() => (toast === msg ? (toast = "") : null), 5000);
+  }
+
+  // ---- Aufräumen ----
+  const CAT_ORDER: CleanupCategory[] = ["cache", "oldVersion", "logs", "shaderCache", "backup", "profilePool", "mods"];
+  let showCleanup = $state(false);
+  let cleanScope = $state("all");
+  let cleanItems = $state<CleanupItem[]>([]);
+  let cleanChecked = new SvelteSet<string>();
+  let cleanLoading = $state(false);
+  let cleanStep = $state<"pick" | "confirm">("pick");
+  let cleanBusy = $state(false);
+  let cleanTrash = $state(false);
+  let cleanFolders = $derived(cleanScope === "all" ? installs.map((i) => i.userFolder) : [cleanScope]);
+  let cleanSel = $derived(cleanItems.filter((i) => cleanChecked.has(i.id)));
+  let cleanSize = $derived(cleanSel.reduce((a, i) => a + i.sizeBytes, 0));
+  let cleanGroups = $derived(
+    cleanFolders
+      .map((uf) => ({ uf, gi: installs.find((i) => i.userFolder === uf), items: cleanItems.filter((i) => i.userFolder === uf).sort((a, b) => CAT_ORDER.indexOf(a.category) - CAT_ORDER.indexOf(b.category) || b.label.localeCompare(a.label, undefined, { numeric: true })) }))
+      .filter((g) => g.items.length),
+  );
+  function installName(gi: GameInstall | undefined) {
+    if (!gi) return "";
+    const same = installs.filter((i) => i.kind === gi.kind).length > 1;
+    return same ? `${kindLabel(gi.kind)} · ${gi.userFolder.split(/[\\/]/).slice(-2).join("/")}` : kindLabel(gi.kind);
+  }
+  async function loadCleanup() {
+    cleanLoading = true;
+    cleanStep = "pick";
+    try {
+      cleanItems = await scanCleanup(cleanFolders, installs.map((i) => i.userFolder));
+      cleanChecked.clear();
+      for (const i of cleanItems) if (i.preselect) cleanChecked.add(i.id);
+    } catch (e) {
+      fail(e);
+      cleanItems = [];
+    } finally {
+      cleanLoading = false;
+    }
+  }
+  function openCleanup() {
+    showSettings = false;
+    showCleanup = true;
+    cleanScope = "all";
+    cleanTrash = false;
+    loadCleanup();
+  }
+  function toggleClean(id: string) {
+    if (cleanChecked.has(id)) cleanChecked.delete(id);
+    else cleanChecked.add(id);
+  }
+  async function doCleanup() {
+    cleanBusy = true;
+    try {
+      const r = await runCleanup(cleanSel.map((i) => i.id), cleanFolders, installs.map((i) => i.userFolder), cleanTrash);
+      showToast(t("cleanupDone", { n: r.deleted, size: size(r.freedBytes) }) + (r.errors.length ? " " + t("cleanupErrors", { n: r.errors.length }) : ""));
+      await loadCleanup();
+      if (selected) await refresh();
+    } catch (e) {
+      fail(e);
+    } finally {
+      cleanBusy = false;
+    }
   }
 
   async function refresh() {
@@ -1210,9 +1272,79 @@
           </div>
         </div>
       {/if}
+      <div class="set-row">
+        <div class="set-label">
+          <span>{t("cleanup")}</span>
+          <span class="muted small">{t("cleanupSub")}</span>
+        </div>
+        <button class="ghost" disabled={!installs.length} onclick={openCleanup}>{t("cleanupOpen")}</button>
+      </div>
       <div class="modal-actions">
         <button class="ghost" onclick={() => (showSettings = false)}>{t("close")}</button>
       </div>
+    </div>
+  </div>
+{/if}
+
+{#if showCleanup}
+  <div class="modal-bg" role="presentation" onclick={() => !cleanBusy && (showCleanup = false)}>
+    <div class="glass modal wide" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && !cleanBusy && (showCleanup = false)}>
+      {#if cleanStep === "pick"}
+        <h3>{t("cleanup")}</h3>
+        <p class="muted small">{t("cleanupIntro")}</p>
+        {#if installs.length > 1}
+          <div class="clean-scope">
+            <span class="muted small">{t("cleanupScope")}</span>
+            <div class="seg">
+              <button class:on={cleanScope === "all"} disabled={cleanLoading} onclick={() => ((cleanScope = "all"), loadCleanup())}>{t("cleanupAll")}</button>
+              {#each installs as gi (gi.userFolder)}
+                <button class:on={cleanScope === gi.userFolder} disabled={cleanLoading} onclick={() => ((cleanScope = gi.userFolder), loadCleanup())}>{installName(gi)}</button>
+              {/each}
+            </div>
+          </div>
+        {/if}
+        {#if cleanLoading}
+          <p class="muted">{t("cleanupScanning")}</p>
+        {:else if !cleanGroups.length}
+          <p class="muted">{t("cleanupNothing")}</p>
+        {:else}
+          {#each cleanGroups as g (g.uf)}
+            {#if cleanFolders.length > 1}<p class="section clean-head">{installName(g.gi)}</p>{/if}
+            <div class="clean-list">
+              {#each g.items as it (it.id)}
+                <label class="clean-item" class:clean-danger={it.category === "mods" || it.category === "profilePool"} title={it.paths.join("\n")}>
+                  <input type="checkbox" checked={cleanChecked.has(it.id)} onchange={() => toggleClean(it.id)} />
+                  <span class="clean-text">
+                    <b>{t(`cat_${it.category}` as "cat_cache")}</b>
+                    {#if it.category !== "mods" && it.category !== "shaderCache"}<span class="badge">{it.label}</span>{/if}
+                    <span class="muted small clean-sub">{t(`cat_${it.category}Sub` as "cat_cacheSub")} · {t("cleanupFiles", { n: it.files.toLocaleString(lang()) })}</span>
+                  </span>
+                  <span class="size">{size(it.sizeBytes)}</span>
+                </label>
+              {/each}
+            </div>
+          {/each}
+          <label class="check clean-trash"><input type="checkbox" bind:checked={cleanTrash} /> <span class="small">{t("cleanupTrash")}</span></label>
+        {/if}
+        <div class="modal-actions clean-actions">
+          <span class="muted small clean-total">{t("cleanupSelected", { n: cleanSel.length, size: size(cleanSize) })}</span>
+          <button class="ghost" onclick={() => (showCleanup = false)}>{t("cancel")}</button>
+          <button class="danger" disabled={cleanLoading || !cleanSel.length} onclick={() => (cleanStep = "confirm")}>{t("cleanupNext")}</button>
+        </div>
+      {:else}
+        <h3>{t("cleanupConfirmTitle", { n: cleanSel.length })}</h3>
+        <ul class="del-list">
+          {#each cleanSel as it (it.id)}<li>{t(`cat_${it.category}` as "cat_cache")}{it.category !== "mods" && it.category !== "shaderCache" ? ` (${it.label})` : ""}{cleanFolders.length > 1 ? ` · ${installName(installs.find((i) => i.userFolder === it.userFolder))}` : ""} · {size(it.sizeBytes)}</li>{/each}
+        </ul>
+        <p class:warn-text={!cleanTrash}>{cleanTrash ? t("cleanupConfirmTrash", { size: size(cleanSize) }) : t("cleanupConfirmFinal", { size: size(cleanSize) })}</p>
+        {#if cleanSel.some((i) => i.category === "mods")}<p class="warn-text">⚠ {t("cleanupModsWarn")}</p>{/if}
+        {#if cleanSel.some((i) => i.category === "profilePool")}<p class="warn-text">⚠ {t("cleanupPoolWarn")}</p>{/if}
+        {#if running}<p class="warn-text">{t("cleanupRunning")}</p>{/if}
+        <div class="modal-actions">
+          <button class="ghost" disabled={cleanBusy} onclick={() => (cleanStep = "pick")}>{t("cleanupBack")}</button>
+          <button class="danger" disabled={cleanBusy || running} onclick={doCleanup}>{cleanBusy ? t("cleanupBusy") : t("cleanupDo")}</button>
+        </div>
+      {/if}
     </div>
   </div>
 {/if}
@@ -1409,6 +1541,19 @@
   .link { all: unset; cursor: pointer; text-decoration: underline; color: rgba(244, 246, 251, 0.6); margin-left: 4px; }
   .link:hover { color: #f4f6fb; }
   .settings-btn { margin: auto 0 0 !important; align-self: flex-start; }
+  .clean-scope { display: flex; align-items: center; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+  .clean-head { margin: 16px 0 6px; }
+  .clean-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+  .clean-item { display: flex; align-items: center; gap: 10px; padding: 9px 12px; border-radius: 12px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); cursor: pointer; }
+  .clean-item input { accent-color: #4ee6a5; width: 15px; height: 15px; flex: none; }
+  .clean-item.clean-danger input { accent-color: #ff6e5f; }
+  .clean-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 0.88rem; }
+  .clean-sub { flex-basis: 100%; }
+  .clean-item .size { font-size: 0.8rem; white-space: nowrap; opacity: 0.85; }
+  .clean-trash { margin-top: 14px; }
+  .clean-actions { align-items: center; }
+  .clean-total { margin-right: auto; }
+  .warn-text { color: #ffb0a5; }
   .set-row, .set-block { display: flex; gap: 14px; margin-top: 16px; padding: 12px 14px; border-radius: 14px; background: rgba(255, 255, 255, 0.06); border: 1px solid rgba(255, 255, 255, 0.1); }
   .set-row { align-items: center; justify-content: space-between; }
   .set-block { flex-direction: column; }

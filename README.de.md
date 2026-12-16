@@ -34,6 +34,7 @@ Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils
 - **Updates** für Mods von beamng.com, **Zip-Datei installieren** von der Festplatte.
 - **Installationsziel:** Linux nativ, Proton oder beide. Mods lassen sich zwischen Installationen kopieren.
 - **Sicherheitsprüfung:** Mods mit Programmen oder Skripten fürs Betriebssystem werden nicht ohne Nachfrage installiert (kein Virenscanner, siehe unten).
+- **Aufräumen:** Cache, alte Versionsordner, Update-Backups und Logs löschen (auf Wunsch alle Mods), pro Installation oder für alle, mit Häkchenliste und Größen.
 - **Backup:** alle Mods samt Aktiv-Status exportieren und wieder einspielen.
 - **Anzeigenamen**, **Liste oder Kacheln** mit Vorschaubildern, Oberfläche auf **Deutsch und Englisch**.
 - **Einstellungen:** Sprache und Design (Standard Dunkel, dazu Klarglas und das alte Milchglas).
@@ -93,6 +94,25 @@ neue Fahrzeuge (mit Hauptteil) ohne `info.json` oder ohne Konfiguration (`.pc`),
 `main.level.json`/`.mis` oder ohne `info.json`, `.rar`/`.7z`-Dateien und verirrte Ordner in `mods/`. Teile und
 Konfigurationspakete für vorhandene Autos und Erweiterungen vorhandener Karten zählen nicht als Problem.
 Konflikte und Probleme lassen sich ignorieren und wieder anzeigen (`<App-Daten>/ignored.json`).
+
+## Aufräumen
+
+Unter Windows kann der BeamNG-Launcher den Cache leeren, unter Linux startet das Spiel direkt und man
+sieht ihn nie. „⚙ Einstellungen → Aufräumen …“ listet, was weg kann, mit Größe und Haken pro Eintrag:
+
+| Eintrag | Wo | Vorausgewählt |
+|---|---|---|
+| Cache | `current/temp/` (und alte `cache*`-Ordner) | ja |
+| Alte Versionsordner | `BeamNG.drive/0.xx/` neben `current/` und das ältere Layout `…/BeamNG.drive/0.xx/` | ja |
+| Logs & Absturzberichte | `*.log`, `*.dmp` im User-Ordner | ja |
+| Shader-Cache (nur Proton) | `steamapps/shadercache/284160/` | nein |
+| Backups & sonstige Ordner | `current/backup/` und unbekannte Ordner neben `current/` (z. B. Update-Backups) | nein |
+| Geparkte Profil-Mods | `BeamNG.drive/bmm-profiles/current/` | nein |
+| Alle Mods | der komplette `mods/`-Ordner | nein |
+
+Wählbar für „Alle“ oder nur eine Installation (Linux nativ / Proton). Einstellungen, Fahrzeug-Configs,
+Replays und Screenshots werden nie angefasst, erkannte User-Ordner auch nicht. Löschen fragt ein zweites
+Mal nach, ist gesperrt, solange BeamNG läuft, und löscht endgültig, außer man hakt „Papierkorb“ an.
 
 ## Backup
 
