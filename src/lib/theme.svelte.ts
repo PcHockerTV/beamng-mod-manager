@@ -340,6 +340,8 @@ uniform vec2 vp;      // Fenstergröße
 uniform vec4 rect;    // Eintrag: x, y, w, h
 uniform float rad;
 uniform float bevel;
+uniform float strength;
+uniform float cubic;  // 1.0: große Fläche (schmaler Rand, k³), 0.0: Glasstab (k²)
 varying vec2 vPos;
 void main() {
   vec2 hs = rect.zw * 0.5;
@@ -353,7 +355,7 @@ void main() {
   else { d = rad - a.y; n = vec2(0.0, sg.y); }
   if (d < 0.0) discard;
   float k = 1.0 - clamp(d / bevel, 0.0, 1.0);
-  vec2 off = n * bevel * 1.6 * k * k;
+  vec2 off = n * bevel * strength * k * k * mix(1.0, k, cubic);
   vec2 p = vPos;
   float r = texture2D(tex, (p + off * 0.88) / vp).r;
   float g = texture2D(tex, (p + off) / vp).g;
@@ -406,7 +408,7 @@ export function listGlassAction(list: HTMLElement, opts: { theme: Theme; mode: L
       g.linkProgram(p);
       if (!g.getProgramParameter(p, g.LINK_STATUS)) throw new Error(g.getProgramInfoLog(p) || "link");
       g.useProgram(p);
-      for (const u of ["view", "tex", "vp", "rect", "rad", "bevel"]) loc[u] = g.getUniformLocation(p, u);
+      for (const u of ["view", "tex", "vp", "rect", "rad", "bevel", "strength", "cubic"]) loc[u] = g.getUniformLocation(p, u);
       buf = g.createBuffer();
       g.bindBuffer(g.ARRAY_BUFFER, buf);
       const a = g.getAttribLocation(p, "pos");
@@ -463,7 +465,13 @@ export function listGlassAction(list: HTMLElement, opts: { theme: Theme; mode: L
       const rad = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, r.width / 2, r.height / 2);
       gl.uniform4f(loc.rect, r.left, r.top, r.width, r.height);
       gl.uniform1f(loc.rad, rad);
-      gl.uniform1f(loc.bevel, Math.min(r.width, r.height) * 0.5);
+      // wie bei den eingebackenen Linsen: nur kleine Einträge sind ein ganzer Glasstab. Ausgeklappte
+      // Einträge (Konflikt-Details) sind groß, da würde ein Rand von halber Höhe alles hunderte Pixel verschieben.
+      // Kacheln behalten ihren Glasstab-Look (die klappen nie auf).
+      const small = el.classList.contains("tile") || Math.min(r.width, r.height) <= SMALL_MAX;
+      gl.uniform1f(loc.bevel, small ? Math.min(r.width, r.height) * 0.5 : BEVEL);
+      gl.uniform1f(loc.strength, small ? SMALL_STRENGTH : STRENGTH);
+      gl.uniform1f(loc.cubic, small ? 0 : 1);
       const x0 = r.left, y0 = r.top, x1 = r.right, y1 = r.bottom;
       gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([x0, y0, x1, y0, x0, y1, x0, y1, x1, y0, x1, y1]), gl.STREAM_DRAW);
       gl.drawArrays(gl.TRIANGLES, 0, 6);

@@ -7,6 +7,9 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+### Behoben
+- WebGL-Listenglas: Ein ausgeklappter Eintrag unter „Konflikte & Probleme“ zeigt keinen stark verzerrten, verschobenen Hintergrund mehr. Große Einträge bekommen jetzt wie die Panels nur einen schmalen gewölbten Rand statt der kompletten Glasstab-Biegung.
+
 ## [0.6.0] – 2026-12-18
 
 ### Neu

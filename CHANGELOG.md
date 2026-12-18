@@ -7,6 +7,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- WebGL list glass: an expanded entry under "Conflicts & problems" no longer shows a heavily distorted, shifted background. Large entries now get a narrow curved edge like the panels instead of the full glass-rod bend.
+
 ## [0.6.0] – 2026-12-18
 
 ### Added
