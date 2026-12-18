@@ -7,6 +7,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.0] – 2026-12-18
+
 ### Added
 - **Clean up** (Settings → "Clean up …"): deletes what the launcher's support tools would on Windows, which you can't reach on Linux because the game starts right away. Lists cache (`temp/`), user folders of old game versions, update backups and other folders next to `current/`, logs and crash dumps, the Steam shader cache (Proton only), parked profile mods and, if you really want, all mods. Each entry with its size and a checkbox. Only cache, old versions and logs are ticked by default. Works for all installations at once or for just one (Linux native or Proton). Deleting needs a second confirmation, is locked while BeamNG runs and can optionally go to the trash instead.
 
@@ -103,7 +105,8 @@ First version.
 - "Liquid glass" UI, custom app icon.
 - Installers: AppImage, .rpm, .deb (Linux) and setup/MSI (Windows), built with GitHub Actions.
 
-[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.3.0...v0.4.0
