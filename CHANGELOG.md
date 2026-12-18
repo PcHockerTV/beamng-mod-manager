@@ -7,6 +7,8 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [0.6.1] – 2026-12-18
+
 ### Fixed
 - WebGL list glass: an expanded entry under "Conflicts & problems" no longer shows a heavily distorted, shifted background. Large entries now get a narrow curved edge like the panels instead of the full glass-rod bend.
 
@@ -108,7 +110,8 @@ First version.
 - "Liquid glass" UI, custom app icon.
 - Installers: AppImage, .rpm, .deb (Linux) and setup/MSI (Windows), built with GitHub Actions.
 
-[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...v0.5.0

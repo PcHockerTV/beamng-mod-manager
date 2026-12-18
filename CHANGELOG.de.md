@@ -7,6 +7,8 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+## [0.6.1] – 2026-12-18
+
 ### Behoben
 - WebGL-Listenglas: Ein ausgeklappter Eintrag unter „Konflikte & Probleme“ zeigt keinen stark verzerrten, verschobenen Hintergrund mehr. Große Einträge bekommen jetzt wie die Panels nur einen schmalen gewölbten Rand statt der kompletten Glasstab-Biegung.
 
@@ -108,7 +110,8 @@ Erste Version.
 - Oberfläche im Liquid-Glass-Look, eigenes App-Icon.
 - Installer: AppImage, .rpm, .deb (Linux) und Setup/MSI (Windows), gebaut per GitHub Actions.
 
-[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.0...HEAD
+[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.4.0...v0.5.0
