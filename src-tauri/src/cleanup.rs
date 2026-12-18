@@ -357,7 +357,8 @@ mod tests {
     #[test]
     fn reports_removed_profile_pool() {
         let (_t, uf) = setup();
-        let pool = uf.parent().unwrap().join("bmm-profiles/current");
+        // einzeln joinen, sonst gemischte Trenner unter Windows und die ID passt nicht
+        let pool = uf.parent().unwrap().join("bmm-profiles").join("current");
         let r = delete(&[pool.to_string_lossy().into_owned()], &[uf.clone()], &[], false);
         assert_eq!(r.pools_removed, vec![uf.to_string_lossy().into_owned()]);
     }
