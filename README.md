@@ -46,7 +46,7 @@ Planned next, no fixed dates:
 - [x] **Settings page:** "⚙ Settings" at the bottom left, with language and design. More options will follow.
 - [ ] **Designs:** "Dark" is the default now. "Clear glass", "Frosted" and the two list variants stay available for comparison for the time being.
 - [ ] **Mod categories:** detect whether a mod is a vehicle, a map or something else, and filter and sort by it.
-- [ ] **Remember window size:** the app opens at the size it was last closed with.
+- [x] **Remember window size:** the app opens at the size and position it was last closed with (position not on Wayland).
 - [ ] **BeamMP (idea, needs research):** check whether and how BeamMP can be supported: managing server mods and plugins (Lua resources), up to setting up a complete server with compatible mods.
 
 Ideas and bug reports are welcome as issues.

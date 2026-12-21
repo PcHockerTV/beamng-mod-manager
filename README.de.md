@@ -46,7 +46,7 @@ Was als Nächstes geplant ist, ohne festes Datum:
 - [x] **Einstellungsseite:** „⚙ Einstellungen“ unten links, mit Sprache und Design. Weitere Optionen kommen dazu.
 - [ ] **Designs:** „Dunkel“ ist jetzt Standard. „Klarglas“, „Milchglas“ und die beiden Listen-Varianten bleiben vorerst zum Vergleichen drin.
 - [ ] **Mod-Kategorien:** erkennen, ob ein Mod ein Fahrzeug, eine Karte oder etwas anderes ist, und danach filtern und sortieren.
-- [ ] **Fenstergröße merken:** Die App öffnet sich in der Größe, in der sie zuletzt geschlossen wurde.
+- [x] **Fenstergröße merken:** Die App öffnet sich in Größe und Position, in der sie zuletzt geschlossen wurde (Position nicht unter Wayland).
 - [ ] **BeamMP (Idee, erst prüfen):** schauen, ob und wie sich BeamMP unterstützen lässt: Server-Mods und Plugins (Lua-Ressourcen) verwalten, bis hin zur kompletten Server-Einrichtung mit passenden Mods.
 
 Ideen und Fehlerberichte gern als Issue.
