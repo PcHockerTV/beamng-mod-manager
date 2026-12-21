@@ -822,6 +822,18 @@ pub fn run() {
             );
             Ok(())
         })
+        // Fenstergröße, -position und Maximiert-Zustand merken (Hauptfenster + Mod-Browser).
+        // Sichtbarkeit/Rahmen bewusst nicht, sonst bleibt ein beim Beenden verstecktes Fenster unsichtbar.
+        // Unter Wayland ignoriert der Compositor gesetzte Positionen; Größe klappt trotzdem.
+        .plugin(
+            tauri_plugin_window_state::Builder::new()
+                .with_state_flags(
+                    tauri_plugin_window_state::StateFlags::SIZE
+                        | tauri_plugin_window_state::StateFlags::POSITION
+                        | tauri_plugin_window_state::StateFlags::MAXIMIZED,
+                )
+                .build(),
+        )
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())

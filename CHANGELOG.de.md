@@ -7,6 +7,9 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+### Neu
+- Hauptfenster und Mod-Browser merken sich Größe, Position und Maximiert-Zustand und öffnen sich so, wie sie geschlossen wurden. Unter Linux mit Wayland werden nur Größe und Maximiert-Zustand wiederhergestellt, weil Wayland Apps ihre Fenster nicht selbst platzieren lässt.
+
 ## [0.6.1] – 2026-12-18
 
 ### Behoben

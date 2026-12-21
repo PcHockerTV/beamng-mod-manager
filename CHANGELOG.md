@@ -7,6 +7,9 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The main window and the mod browser remember their size, position and maximized state and reopen the way they were closed. On Linux with Wayland only size and maximized state are restored, because Wayland does not let apps place their own windows.
+
 ## [0.6.1] – 2026-12-18
 
 ### Fixed
