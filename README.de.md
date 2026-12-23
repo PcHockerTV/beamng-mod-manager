@@ -28,6 +28,7 @@ Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils
 
 - **Spielerkennung:** findet BeamNG.drive automatisch, nativ unter Linux, über Steam/Proton und unter Windows. Eigene Ordner lassen sich dazu auswählen.
 - **Mods verwalten:** aktivieren und deaktivieren, löschen (Papierkorb), mehrere auf einmal. Gesperrt, solange das Spiel läuft.
+- **Mod-Infos und Kategorien:** Kategorie, Alpha/Beta-Hinweis, Version und Autor direkt in der Liste, mehr unter „Details“. Filtern nach Kategorie und Status, sortieren nach Name, Kategorie, Größe oder letztem Update.
 - **Konflikte & Probleme:** zeigt Mods, die dieselben Dateien mitbringen, und erkennt typische Fehler (kaputte Zips, falsche Ordnerstruktur, unvollständige Autos oder Karten). Was in Ordnung ist, lässt sich ignorieren.
 - **Profile:** mehrere Mod-Zusammenstellungen pro Installation, z. B. ein Testprofil. Beim Wechseln wird nur verschoben, nichts kopiert.
 - **Mods finden:** beamng.com oder eine eigene Adresse im eingebauten Browser, Downloads landen direkt im Mod-Ordner. Lesezeichen und Download-Verlauf inklusive.
@@ -46,7 +47,7 @@ Was als Nächstes geplant ist, ohne festes Datum:
 
 - [x] **Einstellungsseite:** „⚙ Einstellungen“ unten links, mit Sprache und Design. Weitere Optionen kommen dazu.
 - [ ] **Designs:** „Dunkel“ ist jetzt Standard. „Klarglas“, „Milchglas“ und die beiden Listen-Varianten bleiben vorerst zum Vergleichen drin.
-- [ ] **Mod-Kategorien:** erkennen, ob ein Mod ein Fahrzeug, eine Karte oder etwas anderes ist, und danach filtern und sortieren.
+- [x] **Mod-Kategorien:** Die Mod-Liste zeigt, ob ein Mod ein Fahrzeug, eine Karte oder etwas anderes ist, und lässt sich danach filtern und sortieren.
 - [x] **Fenstergröße merken:** Die App öffnet sich in Größe und Position, in der sie zuletzt geschlossen wurde (Position nicht unter Wayland).
 - [ ] **BeamMP (Idee, erst prüfen):** schauen, ob und wie sich BeamMP unterstützen lässt: Server-Mods und Plugins (Lua-Ressourcen) verwalten, bis hin zur kompletten Server-Einrichtung mit passenden Mods.
 
@@ -126,6 +127,17 @@ Mal nach, ist gesperrt, solange BeamNG läuft, und löscht endgültig, außer ma
 Repo-Abos, `db.json`) plus die Herkunftsdaten in eine `.zip`. Ohne Kompression, weil Mods schon
 gepackt sind. Beim Import werden gleichnamige Mods ersetzt (alte in den Papierkorb), der Aktiv-Status
 aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solange BeamNG läuft.
+
+## Mod-Infos und Kategorien
+
+Alles kommt aus den Mod-Dateien selbst, die App fragt dafür nichts im Netz ab.
+
+- **Mods aus dem BeamNG-Repo** enthalten `mod_info/<ID>/info.json`. Daraus stammen Titel, Autor, Version, Kategorie, Datum, Bewertung
+  und die Kennzeichnung des Autors (Alpha, Beta, Experimental, Outdated). Datum und Bewertung sind auf dem Stand, als die Version gepackt wurde.
+- **Alle anderen Mods:** Die Kategorie wird am Inhalt erkannt und in den Details so gekennzeichnet (z. B. eigene Karte in `levels/`,
+  eigenes Fahrzeug mit `info.json` und `.jbeam`, nur Lackierungen = Skin). Was sich nicht zuordnen lässt, steht unter „Sonstige“.
+- **Status:** Neben der Kennzeichnung im Repo zählt nur noch ein klares „Alpha“, „Beta“, „WIP“ usw. in der Versionsnummer. Eine Kennzeichnung
+  „Release“ gibt es im Repo nicht, deshalb steht dort nur, dass der Autor keinen Alpha- oder Beta-Hinweis gesetzt hat.
 
 ## Anzeigenamen und Vorschaubilder
 

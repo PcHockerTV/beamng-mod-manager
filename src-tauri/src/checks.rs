@@ -52,7 +52,7 @@ struct Content {
     main_vehicles: BTreeSet<String>,
 }
 
-fn is_main_part(text: &str) -> bool {
+pub(crate) fn is_main_part(text: &str) -> bool {
     let t: String = text.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_lowercase();
     t.contains("\"slottype\":\"main\"")
 }

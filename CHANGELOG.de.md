@@ -8,6 +8,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 ## [Unveröffentlicht]
 
 ### Neu
+- **Mod-Infos und Kategorien:** Die Mod-Liste zeigt pro Mod Kategorie (Fahrzeug, Karte, Skin …), Alpha/Beta-Hinweis des Autors, Titel, Autor und Version. „Details“ (Klick auf die Infozeile oder „⋯“) zeigt dazu Datum, Bewertung, enthaltene Fahrzeuge und Karten und den Link zur Mod-Seite. Filtern geht nach Kategorie und Status, sortieren nach Name, Kategorie, Größe oder letztem Update. Die Suche findet jetzt auch Titel und Autor. Alles wird aus den Mod-Dateien gelesen, ohne Netzabfrage.
 - **Repo durchsuchen** (Prototyp): Mods von beamng.com direkt in der App suchen, filtern und installieren, ohne Browserfenster. Kacheln mit Kategorie und Downloadzahl, Details mit Version, Bewertung und Screenshots. Die Daten kommen aus der inoffiziellen [BeamNG Mod Index API](https://github.com/Neon727/BeamNG-Mod-Index-API) von Neon727, darauf weist die App vor der ersten Anfrage hin. Bilder und Mods kommen weiter direkt von beamng.com, Downloads laufen durch dieselbe Sicherheitsprüfung wie bisher. Der eingebaute Browser bleibt.
 - Hauptfenster und Mod-Browser merken sich Größe, Position und Maximiert-Zustand und öffnen sich so, wie sie geschlossen wurden. Unter Linux mit Wayland werden nur Größe und Maximiert-Zustand wiederhergestellt, weil Wayland Apps ihre Fenster nicht selbst platzieren lässt.
 
