@@ -31,6 +31,7 @@ Hinweis: Dieses Projekt wurde mit KI erstellt. Code und Doku sind größtenteils
 - **Konflikte & Probleme:** zeigt Mods, die dieselben Dateien mitbringen, und erkennt typische Fehler (kaputte Zips, falsche Ordnerstruktur, unvollständige Autos oder Karten). Was in Ordnung ist, lässt sich ignorieren.
 - **Profile:** mehrere Mod-Zusammenstellungen pro Installation, z. B. ein Testprofil. Beim Wechseln wird nur verschoben, nichts kopiert.
 - **Mods finden:** beamng.com oder eine eigene Adresse im eingebauten Browser, Downloads landen direkt im Mod-Ordner. Lesezeichen und Download-Verlauf inklusive.
+- **Repo durchsuchen:** Mods von beamng.com direkt in der App suchen und installieren, ohne Browserfenster (Daten aus einer inoffiziellen Community-API, siehe unten).
 - **Updates** für Mods von beamng.com, **Zip-Datei installieren** von der Festplatte.
 - **Installationsziel:** Linux nativ, Proton oder beide. Mods lassen sich zwischen Installationen kopieren.
 - **Sicherheitsprüfung:** Mods mit Programmen oder Skripten fürs Betriebssystem werden nicht ohne Nachfrage installiert (kein Virenscanner, siehe unten).
@@ -65,6 +66,11 @@ Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nich
 
 ## Online-Quellen
 
+- **Repo durchsuchen (in der App):** Suche, Kategorien und Sortierung kommen aus der inoffiziellen
+  [BeamNG Mod Index API](https://github.com/Neon727/BeamNG-Mod-Index-API) von Neon727 (`beamng-api.neondoesstuff.com`).
+  Der Betreiber sieht deine IP-Adresse und Suchbegriffe, deshalb fragt die App erst an, wenn du einmal zugestimmt hast.
+  Antworten bleiben eine Stunde im Arbeitsspeicher, und die App bleibt unter dem Limit von 15 Anfragen pro Minute. Bilder und
+  Mod-Dateien lädt sie direkt von beamng.com. „Alle“ blendet die rund 21.000 Automation-Exporte aus, die haben eine eigene Kategorie.
 - **Eingebauter Browser:** „BeamNG-Repo“ öffnet beamng.com in einem eigenen Fenster, „Andere Website“
   fragt nach einer Adresse oder einem Lesezeichen. Die Leiste im Fenster hat ein Adressfeld und ☆ zum
   Merken von Seiten (`<App-Daten>/bookmarks.json`). Jeder Download wird abgefangen, geprüft (muss eine
@@ -135,7 +141,7 @@ aus dem Backup übernommen und alles andere behalten. Import ist gesperrt, solan
 - Andere Seiten und Datei-Hoster laufen ganz normal im Browser (Seiten, Wartezeiten, Werbung). Erst wenn du dort
   auf einen direkten Datei-Link (.zip/.rar/.7z) klickst, speichert die App diese Datei selbst, weil der
   eingebaute Linux-Browser das nicht zuverlässig kann. beamng.com-Downloadlinks lädt sie direkt.
-- Eigene Abfragen (nur Update-Prüfung auf beamng.com) laufen mit Pause dazwischen und mit der Kennung
+- Eigene Abfragen (Update-Prüfung und Installationen von beamng.com, Mod-Index) laufen mit der Kennung
   `BeamNG-Mod-Manager/<version> (+https://github.com/PcHockerTV/beamng-mod-manager)`, damit Betreiber
   wissen, wer anfragt und wie sie uns erreichen.
 - Es werden keine Logins, Captchas oder Bezahlschranken umgangen und keine Daten gesammelt.

@@ -8,6 +8,7 @@ mod browser;
 mod conflicts;
 mod detect;
 mod i18n;
+mod index_api;
 mod manage;
 mod mods;
 mod profiles;
@@ -44,6 +45,8 @@ pub(crate) struct AppState {
     pub profile_lock: Mutex<()>,
     /// Gesperrte Downloads (enthalten Programme), warten auf Entscheidung
     pub quarantine: Mutex<Vec<browser::Quarantined>>,
+    /// Mod-Übersicht in der App (Zwischenspeicher + Anfragezähler)
+    pub index: index_api::IndexApi,
 }
 
 #[derive(Clone, Serialize)]
@@ -425,6 +428,27 @@ async fn open_store(app: tauri::AppHandle, mods_folders: Vec<String>, url: Optio
         None => browser::BEAMNG_START.parse().unwrap(),
     };
     browser::open(&app, start, mods_folders.into_iter().map(PathBuf::from).collect())
+}
+
+/// Mod-Übersicht in der App: eine Seite aus dem Mod-Index. `category: None` = alle außer Automation-Exporten.
+#[tauri::command]
+async fn index_list(app: tauri::AppHandle, query: String, category: Option<String>, sort: index_api::Sort, page: usize) -> Result<index_api::IndexPage, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().index.list(&query, category.as_deref(), sort, page))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn index_detail(app: tauri::AppHandle, id: u64) -> Result<index_api::IndexDetail, String> {
+    tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().index.detail(id))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Mod aus der Übersicht installieren: Download direkt von beamng.com, danach derselbe Weg wie im Browserfenster.
+#[tauri::command]
+fn install_resource(app: tauri::AppHandle, id: u64, title: String, mods_folders: Vec<String>) {
+    browser::install_resource(app, id, title, mods_folders.into_iter().map(PathBuf::from).collect());
 }
 
 #[tauri::command]
@@ -873,6 +897,9 @@ pub fn run() {
             find_problems,
             get_ignored,
             set_ignored,
+            index_list,
+            index_detail,
+            install_resource,
             get_downloads,
             clear_downloads,
             get_bookmarks,
