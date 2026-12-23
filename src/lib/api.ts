@@ -233,6 +233,45 @@ export async function getThumbs(modsFolder: string): Promise<Record<string, stri
   const raw: Record<string, string> = await invoke("get_thumbs", { modsFolder });
   return Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, convertFileSrc(v)]));
 }
+// ---- Infos zu installierten Mods (aus den Mod-Dateien, ohne Netz) ----
+export interface ModDetails {
+  /** Namen wie im Mod-Index (vehicles, maps …), null = nicht erkennbar */
+  category: string | null;
+  categoryGuessed: boolean;
+  /** Kennzeichnung des Autors: Alpha, Beta, Experimental, Outdated … */
+  status: string | null;
+  fromRepo: boolean;
+  title: string | null;
+  author: string | null;
+  version: string | null;
+  tagLine: string | null;
+  resourceId: number | null;
+  firstRelease: number | null;
+  lastUpdate: number | null;
+  rating: number | null;
+  ratingCount: number;
+  vehicles: { name: string; kind: string | null; years: string | null }[];
+  maps: string[];
+  configs: number;
+}
+function demoDetails(): Record<string, ModDetails> {
+  const none: ModDetails = {
+    category: null, categoryGuessed: false, status: null, fromRepo: false, title: null, author: null, version: null, tagLine: null, resourceId: null,
+    firstRelease: null, lastUpdate: null, rating: null, ratingCount: 0, vehicles: [], maps: [], configs: 0,
+  };
+  const at = (d: string) => Date.parse(d) / 1000;
+  return {
+    "/mods/repo/drift_park.zip": { ...none, category: "maps", status: "Beta", fromRepo: true, title: "Coastal Drift Park", author: "demo_author", version: "0.9.2", tagLine: "Drift track right at the harbour", resourceId: 1, firstRelease: at("2026-03-01"), lastUpdate: at("2026-11-20"), rating: 4.6, ratingCount: 31, maps: ["Coastal Drift Park"] },
+    "/mods/repo/highway_pack.zip": { ...none, category: "maps", fromRepo: true, title: "Highway Pack", author: "demo_roads", version: "2.1", tagLine: "Three long highways", resourceId: 2, firstRelease: at("2025-06-12"), lastUpdate: at("2026-08-02"), rating: 4.9, ratingCount: 112, maps: ["Highway North", "Highway South", "Desert Loop"] },
+    "/mods/etk_k_series_tuning.zip": { ...none, category: "mods_of_mods", status: "Alpha", fromRepo: true, title: "ETK K-Series Tuning", author: "demo_tuner", version: "0.3", tagLine: "Engine and suspension parts", resourceId: 3, firstRelease: at("2026-10-05"), lastUpdate: at("2026-12-01"), configs: 6 },
+    "/mods/etk_k_turbo_kit.zip": { ...none, category: "mods_of_mods", categoryGuessed: true, configs: 2 },
+    "/mods/unpacked/my_wip_car": { ...none, category: "vehicles", categoryGuessed: true, author: "Demo", vehicles: [{ name: "Demo WIP Car", kind: "Car", years: "1988–1994" }], configs: 4 },
+  };
+}
+/** Mod-Pfad -> Infos */
+export async function getDetails(modsFolder: string): Promise<Record<string, ModDetails>> {
+  return inTauri ? invoke("get_details", { modsFolder }) : demoDetails();
+}
 export function beamngIcon(resourceId: number): string {
   return `https://www.beamng.com/data/resource_icons/${Math.floor(resourceId / 1000)}/${resourceId}.jpg`;
 }

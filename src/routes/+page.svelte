@@ -5,7 +5,7 @@
     detectInstalls, listMods, inTauri, gameRunning, setModActive, deleteMod, findConflicts, pickFolder, inspectFolder,
     getMeta, openStore, checkUpdates, updateMod, installFromFile, onStoreEvents,
     setStoreTargets, copyMod, exportBackup, importBackup, onProgress, type Progress,
-    openFolder, revealMod, getAliases, setAlias, getThumbs, beamngIcon,
+    openFolder, revealMod, getAliases, setAlias, getThumbs, beamngIcon, getDetails, type ModDetails,
     getBookmarks, addBookmark, removeBookmark, onBookmarksChanged, setLanguage, type Bookmark,
     getDownloads, clearDownloads, onDownloadsChanged, type DownloadEntry,
     getProfiles, switchProfile, createProfile, renameProfile, deleteProfile, assignProfile, relPath, type InstallProfiles, type Profile,
@@ -346,7 +346,7 @@
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     const right = window.innerWidth - r.right;
     // Nach oben aufklappen, wenn unten kein Platz ist
-    menuPos = r.bottom + 240 > window.innerHeight ? { right, bottom: window.innerHeight - r.top + 6 } : { right, top: r.bottom + 6 };
+    menuPos = r.bottom + 275 > window.innerHeight ? { right, bottom: window.innerHeight - r.top + 6 } : { right, top: r.bottom + 6 };
     menuMod = m;
   }
   function closeMenu() {
@@ -411,11 +411,67 @@
   const sourceLabel = (s: ModInfo["source"]) => t(({ repo: "srcRepo", manual: "srcManual", unpacked: "srcUnpacked" } as const)[s]);
   const originLabel = (o: ModMeta["origin"]) => (o === "beamng" ? "beamng.com" : t("originOther"));
 
-  let filtered = $derived(
-    mods
-      .filter((m) => (m.name + " " + (aliases[m.fileName] ?? "")).toLowerCase().includes(query.toLowerCase()))
-      .sort((a, b) => displayName(a).localeCompare(displayName(b), lang())),
-  );
+  // ---- Kategorien, Status, Sortierung ----
+  type ModSort = "name" | "category" | "size" | "updated";
+  const SORTS: Record<ModSort, "sortName" | "sortCategory" | "sortSize" | "sortUpdated"> = { name: "sortName", category: "sortCategory", size: "sortSize", updated: "sortUpdated" };
+  const SORT_KEY = "modSort";
+  const MOD_CATS = [...INDEX_CATS, "other"];
+  let details = $state<Record<string, ModDetails>>({});
+  let detailFor = $state<ModInfo | null>(null);
+  let catPick = $state("");
+  let statusPick = $state("");
+  const savedSort = typeof localStorage !== "undefined" ? localStorage.getItem(SORT_KEY) : null;
+  let modSort = $state<ModSort>(savedSort && savedSort in SORTS ? (savedSort as ModSort) : "name");
+
+  const catOf = (m: ModInfo) => details[m.path]?.category ?? "other";
+  const statusOf = (m: ModInfo) => details[m.path]?.status ?? "none";
+  let catCounts = $derived.by(() => {
+    const n: Record<string, number> = {};
+    for (const m of mods) n[catOf(m)] = (n[catOf(m)] ?? 0) + 1;
+    return n;
+  });
+  let modCats = $derived(MOD_CATS.filter((c) => catCounts[c]));
+  let modStatuses = $derived([...new Set(mods.map(statusOf))].filter((s) => s !== "none").sort());
+  // Gibt es die gewählte Kategorie nach Löschen oder Ordnerwechsel nicht mehr, gilt wieder "Alle"
+  let catFilter = $derived(catCounts[catPick] ? catPick : "");
+  let statusFilter = $derived(modStatuses.length && (statusPick === "none" || modStatuses.includes(statusPick)) ? statusPick : "");
+
+  function setSort(s: ModSort) {
+    modSort = s;
+    localStorage.setItem(SORT_KEY, s);
+  }
+  function resetFilters() {
+    query = catPick = statusPick = "";
+  }
+  /** Zweite Zeile in der Liste: was der Mod über sich selbst sagt */
+  function infoLine(m: ModInfo) {
+    const d = details[m.path];
+    if (!d) return "";
+    return [d.title ?? d.vehicles[0]?.name ?? d.maps[0], d.author, d.version && (/^\d/.test(d.version) ? "v" + d.version : d.version)].filter(Boolean).join(" · ");
+  }
+  const unixDay = (s: number) => day(new Date(s * 1000).toISOString());
+  function vehicleText(v: ModDetails["vehicles"][number]) {
+    const kind = v.kind && (hasKey("vt_" + v.kind) ? t(("vt_" + v.kind) as "vt_Car") : v.kind);
+    const extra = [kind, v.years].filter(Boolean).join(", ");
+    return extra ? `${v.name} (${extra})` : v.name;
+  }
+
+  let filtered = $derived.by(() => {
+    const q = query.toLowerCase();
+    const byName = (a: ModInfo, b: ModInfo) => displayName(a).localeCompare(displayName(b), lang());
+    const order: Record<ModSort, (a: ModInfo, b: ModInfo) => number> = {
+      name: byName,
+      category: (a, b) => MOD_CATS.indexOf(catOf(a)) - MOD_CATS.indexOf(catOf(b)),
+      size: (a, b) => b.sizeBytes - a.sizeBytes,
+      updated: (a, b) => (details[b.path]?.lastUpdate ?? 0) - (details[a.path]?.lastUpdate ?? 0),
+    };
+    return mods
+      .filter((m) => [m.name, aliases[m.fileName], details[m.path]?.title, details[m.path]?.author].join(" ").toLowerCase().includes(q))
+      .filter((m) => (!catFilter || catOf(m) === catFilter) && (!statusFilter || statusOf(m) === statusFilter))
+      .sort((a, b) => order[modSort](a, b) || byName(a, b));
+  });
+  /** Zwischenüberschrift, wenn nach Kategorie sortiert ist und hier eine neue beginnt */
+  const groupStart = (i: number) => modSort === "category" && (i === 0 || catOf(filtered[i]) !== catOf(filtered[i - 1]));
   let activeCount = $derived(mods.filter((m) => m.active !== false).length);
   let conflictNames = $derived(new Set(conflicts.filter((c) => !ignored.includes(conflictKey(c))).flatMap((c) => [c.modA, c.modB])));
 
@@ -513,6 +569,9 @@
     getThumbs(folder)
       .then((t) => selected?.modsFolder === folder && ((thumbs = t), (brokenImg = {})))
       .catch(() => {});
+    getDetails(folder)
+      .then((d) => selected?.modsFolder === folder && (details = d))
+      .catch((e) => logMessage("warn", String(e)));
     checkConflicts();
   }
 
@@ -963,8 +1022,28 @@
             {/if}
           </span>
           {#if aliases[m.fileName]}<span class="orig">{m.fileName}</span>{/if}
+          {#if details[m.path]}
+            {@const d = details[m.path]}
+            <button class="info-line" title={t("details")} onclick={() => (detailFor = m)}>
+              <span class="badge cat">{catLabel(catOf(m))}</span>
+              {#if d.status}{@render statusBadge(d.status)}{/if}
+              <span class="ellipsis">{infoLine(m)}</span>
+            </button>
+          {/if}
         {/if}
       </span>
+    {/snippet}
+
+    {#snippet statusBadge(s: string)}
+      <span class="badge status" class:old={s === "Outdated"} title={t("statusTitle")}>{s}</span>
+    {/snippet}
+
+    {#snippet nothing()}
+      {#if mods.length}
+        {t("noMatch")} <button class="link" onclick={resetFilters}>{t("resetFilter")}</button>
+      {:else}
+        {t("noMods")}
+      {/if}
     {/snippet}
 
     {#snippet sourceBadge(m: ModInfo)}
@@ -986,9 +1065,34 @@
     {/snippet}
 
     {#if tab === "mods"}
+      {#if mods.length}
+        <div class="filters">
+          <div class="chips" role="group" aria-label={t("catFilter")}>
+            <button class="chip" class:on={!catFilter} aria-pressed={!catFilter} onclick={() => (catPick = "")}>{t("catAll")} <span class="count">{mods.length}</span></button>
+            {#each modCats as c (c)}
+              <button class="chip" class:on={catFilter === c} aria-pressed={catFilter === c} onclick={() => (catPick = catFilter === c ? "" : c)}>{catLabel(c)} <span class="count">{catCounts[c]}</span></button>
+            {/each}
+          </div>
+          <div class="filter-opts">
+          {#if modStatuses.length}
+            <select class="set-select" aria-label={t("statusFilter")} title={t("statusFilter")} value={statusFilter} onchange={(e) => (statusPick = e.currentTarget.value)}>
+              <option value="">{t("statusAll")}</option>
+              {#each modStatuses as s (s)}<option value={s}>{s}</option>{/each}
+              <option value="none">{t("statusNone")}</option>
+            </select>
+          {/if}
+          <label class="sort-by"><span class="muted small">{t("sortBy")}</span>
+            <select class="set-select" value={modSort} onchange={(e) => setSort(e.currentTarget.value as ModSort)}>
+              {#each Object.entries(SORTS) as [s, label] (s)}<option value={s}>{t(label)}</option>{/each}
+            </select>
+          </label>
+          </div>
+        </div>
+      {/if}
       {#if view === "list"}
         <ul class="list" onwheel={closeMenu} use:listGlassAction={{ theme: theme(), mode: listGlass() }}>
-          {#each filtered as m (m.path)}
+          {#each filtered as m, i (m.path)}
+            {#if groupStart(i)}<li class="section group-head">{catLabel(catOf(m))}</li>{/if}
             <li class="row" class:off={m.active === false} class:selecting class:picked={picked.has(m.path)}>
               {#if selecting}{@render pick(m)}{/if}
               {@render toggleBtn(m)}
@@ -998,14 +1102,15 @@
               {@render menu(m)}
             </li>
           {:else}
-            {#if !loading}<li class="empty muted">{t("noMods")}</li>{/if}
+            {#if !loading}<li class="empty muted">{@render nothing()}</li>{/if}
           {/each}
         </ul>
       {:else}
         <div class="list" onwheel={closeMenu} use:listGlassAction={{ theme: theme(), mode: listGlass() }}>
           <div class="tiles">
-            {#each filtered as m (m.path)}
+            {#each filtered as m, i (m.path)}
               {@const img = imageFor(m)}
+              {#if groupStart(i)}<p class="section group-head">{catLabel(catOf(m))}</p>{/if}
               <div class="tile" class:off={m.active === false} class:picked={picked.has(m.path)}>
                 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
                 <div class="thumb" onclick={() => selecting && togglePick(m)}>
@@ -1027,7 +1132,7 @@
                 </div>
               </div>
             {:else}
-              {#if !loading}<p class="empty muted">{t("noMods")}</p>{/if}
+              {#if !loading}<div class="empty muted">{@render nothing()}</div>{/if}
             {/each}
           </div>
         </div>
@@ -1157,6 +1262,7 @@
 {#if menuMod}
   {@const m = menuMod}
   <div class="glass menu" role="menu" style="right: {menuPos.right}px; {menuPos.top !== undefined ? `top: ${menuPos.top}px` : `bottom: ${menuPos.bottom}px`}">
+    <button role="menuitem" onclick={() => menuAction((mod) => (detailFor = mod))}>{t("details")}</button>
     <button role="menuitem" onclick={() => menuAction((mod) => startRename(mod))}>{t("rename")}</button>
     {#if aliases[m.fileName]}
       <button role="menuitem" onclick={() => menuAction((mod) => { renameValue = ""; renaming = mod.path; commitRename(mod); })}>{t("resetName")}</button>
@@ -1195,6 +1301,42 @@
       <div class="modal-actions">
         <button class="ghost" onclick={() => (confirmDelete = null)}>{t("cancel")}</button>
         <button class="danger" onclick={doDelete}>{t("delete")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if detailFor}
+  {@const m = detailFor}
+  {@const d = details[m.path]}
+  {@const img = imageFor(m)}
+  <div class="modal-bg" role="presentation" onclick={() => (detailFor = null)}>
+    <div class="glass modal wide" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (detailFor = null)}>
+      <h3>{d?.title ?? displayName(m)}</h3>
+      {#if d?.tagLine}<p class="muted">{d.tagLine}</p>{/if}
+      {#if img}<img class="detail-img" src={img} alt="" onerror={() => imgError(m)} />{/if}
+      <dl class="facts">
+        {#if d}
+          <dt>{t("dCategory")}</dt>
+          <dd>{catLabel(catOf(m))}{#if d.categoryGuessed}{" "}<span class="muted small">({t("dGuessed")})</span>{/if}</dd>
+          <dt>{t("dStatus")}</dt>
+          <dd>{d.status ?? (d.fromRepo ? t("dStatusNone") : t("dStatusUnknown"))}</dd>
+          {#if d.version}<dt>{t("dVersion")}</dt><dd>{d.version}</dd>{/if}
+          {#if d.author}<dt>{t("dAuthor")}</dt><dd>{d.author}</dd>{/if}
+          {#if d.lastUpdate}<dt>{t("dUpdated")}</dt><dd>{unixDay(d.lastUpdate)}</dd>{/if}
+          {#if d.firstRelease}<dt>{t("dReleased")}</dt><dd>{unixDay(d.firstRelease)}</dd>{/if}
+          {#if d.rating !== null}<dt>{t("dRating")}</dt><dd>★ {t("dRatingValue", { r: d.rating.toLocaleString(lang(), { maximumFractionDigits: 1 }), n: d.ratingCount })}</dd>{/if}
+          {#if d.vehicles.length}<dt>{t("dVehicles")}</dt><dd>{#each d.vehicles as v, i (i)}<div>{vehicleText(v)}</div>{/each}</dd>{/if}
+          {#if d.maps.length}<dt>{t("dMaps")}</dt><dd>{#each d.maps as x, i (i)}<div>{x}</div>{/each}</dd>{/if}
+          {#if d.configs}<dt>{t("dConfigs")}</dt><dd>{d.configs}</dd>{/if}
+        {/if}
+        <dt>{t("dSize")}</dt><dd>{size(m.sizeBytes)}</dd>
+        <dt>{t("dFile")}</dt><dd class="file">{m.fileName}</dd>
+      </dl>
+      <p class="muted small">{!d ? t("dUnreadable") : d.fromRepo ? t("dSource") : t("dNoRepo")}</p>
+      <div class="modal-actions">
+        <button class="ghost" onclick={() => (detailFor = null)}>{t("close")}</button>
+        {#if d?.resourceId}<button class="primary" onclick={() => store(`https://www.beamng.com/resources/${d.resourceId}/`)}>{t("idxOpenPage")}</button>{/if}
       </div>
     </div>
   </div>
@@ -1663,6 +1805,31 @@
   .conflict summary::-webkit-details-marker { display: none; }
   .vs { color: var(--bad); }
   .files { margin: 0; padding: 0 16px 12px 32px; font-family: ui-monospace, monospace; font-size: 0.78rem; color: var(--muted); }
+
+  .filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; margin-bottom: 12px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; flex: 1 1 auto; }
+  .filter-opts { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+  .filter-opts .set-select { max-width: 150px; }
+  .chip { display: flex; align-items: center; gap: 6px; padding: 5px 8px 5px 12px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.12); background: rgba(255, 255, 255, 0.05); color: var(--muted); font-size: 0.82rem; cursor: pointer; }
+  .chip:hover { background: rgba(255, 255, 255, 0.12); }
+  .chip.on { background: rgba(124, 196, 255, 0.24); border-color: rgba(124, 196, 255, 0.5); color: inherit; }
+  .sort-by { display: flex; align-items: center; gap: 8px; }
+  .group-head { margin: 10px 6px 0; list-style: none; }
+  .tiles .group-head { grid-column: 1 / -1; margin-bottom: -4px; }
+  .info-line { all: unset; box-sizing: border-box; cursor: pointer; display: flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; margin-top: 4px; font-size: 0.78rem; color: var(--muted); }
+  .info-line:hover .ellipsis { text-decoration: underline; }
+  .info-line:focus-visible { outline: 2px solid var(--accent); border-radius: 8px; }
+  .info-line .badge { flex: none; font-size: 0.68rem; padding: 1px 8px; color: #f4f6fb; }
+  .badge.cat { background: rgba(124, 196, 255, 0.2); }
+  .badge.status { background: rgba(255, 196, 107, 0.28); color: #ffe0a8; }
+  .badge.status.old { background: rgba(255, 138, 122, 0.28); color: #ffd0c8; }
+  .tile-body .info-line { flex-wrap: wrap; }
+  .tile-body .info-line .ellipsis { flex-basis: 100%; }
+  .detail-img { display: block; width: 100%; max-height: 220px; object-fit: cover; border-radius: 12px; margin-top: 12px; }
+  .facts { display: grid; grid-template-columns: max-content 1fr; gap: 6px 18px; margin: 14px 0; font-size: 0.9rem; }
+  .facts dt { color: var(--muted); }
+  .facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; user-select: text; }
+  .facts .file { font-family: ui-monospace, monospace; font-size: 0.8rem; }
 
   .store-btn.current { background: rgba(255, 255, 255, 0.16); border-color: var(--edge); }
   .idx-intro { max-width: 560px; margin: 24px 6px; line-height: 1.5; }

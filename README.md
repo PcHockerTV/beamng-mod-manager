@@ -28,6 +28,7 @@ AI notice: This project was created with AI assistance. Most of the code and doc
 
 - **Game detection:** finds BeamNG.drive automatically, native on Linux, via Steam/Proton and on Windows. You can add your own folders too.
 - **Manage mods:** enable, disable and delete (to the trash), several at once. Locked while the game is running.
+- **Mod info and categories:** category, alpha/beta label, version and author right in the list, more under "Details". Filter by category and status, sort by name, category, size or last update.
 - **Conflicts & problems:** shows mods that ship the same files and detects typical mistakes (broken zips, wrong folder structure, incomplete vehicles or maps). Anything that is fine can be ignored.
 - **Profiles:** several mod sets per installation, e.g. a test profile. Switching only moves files, nothing is copied.
 - **Find mods:** beamng.com or any address in the built-in browser, downloads go straight into the mods folder. Bookmarks and download history included.
@@ -46,7 +47,7 @@ Planned next, no fixed dates:
 
 - [x] **Settings page:** "⚙ Settings" at the bottom left, with language and design. More options will follow.
 - [ ] **Designs:** "Dark" is the default now. "Clear glass", "Frosted" and the two list variants stay available for comparison for the time being.
-- [ ] **Mod categories:** detect whether a mod is a vehicle, a map or something else, and filter and sort by it.
+- [x] **Mod categories:** the mod list shows whether a mod is a vehicle, a map or something else, and can be filtered and sorted by it.
 - [x] **Remember window size:** the app opens at the size and position it was last closed with (position not on Wayland).
 - [ ] **BeamMP (idea, needs research):** check whether and how BeamMP can be supported: managing server mods and plugins (Lua resources), up to setting up a complete server with compatible mods.
 
@@ -125,6 +126,17 @@ is locked while BeamNG runs and deletes for good unless you tick "move to trash"
 subscriptions, `db.json`) plus the source data into one `.zip`, uncompressed because mods are already
 packed. Restoring replaces mods with the same name (old ones go to the trash), takes the enabled state
 from the backup and keeps everything else. Restoring is locked while BeamNG is running.
+
+## Mod info and categories
+
+Everything comes from the mod files themselves, the app makes no network requests for it.
+
+- **Mods from the BeamNG repository** contain `mod_info/<ID>/info.json`. It provides title, author, version, category, dates, rating
+  and the author's label (Alpha, Beta, Experimental, Outdated). Dates and rating are as of when that version was packed.
+- **All other mods:** the category is detected from the content and marked as such in the details (e.g. an own map in `levels/`,
+  an own vehicle with `info.json` and `.jbeam`, only paint designs = skin). Anything that can't be assigned is listed under "Other".
+- **Status:** besides the repository label, only a clear "Alpha", "Beta", "WIP" etc. in the version number counts. The repository has no
+  "Release" label, so the app only says that the author set no alpha or beta label.
 
 ## Display names and previews
 

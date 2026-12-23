@@ -6,6 +6,7 @@ mod checks;
 mod cleanup;
 mod browser;
 mod conflicts;
+mod details;
 mod detect;
 mod i18n;
 mod index_api;
@@ -171,6 +172,14 @@ async fn get_thumbs(app: tauri::AppHandle, mods_folder: String) -> Result<HashMa
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// Infos zu allen Mods eines Ordners: Kategorie, Status, Version, Autor … (Pfad -> Infos).
+#[tauri::command]
+async fn get_details(mods_folder: String) -> Result<HashMap<String, details::ModDetails>, String> {
+    tauri::async_runtime::spawn_blocking(move || Ok(details::all(&mods::list_mods(&PathBuf::from(mods_folder))?)))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -880,6 +889,7 @@ pub fn run() {
             open_folder,
             reveal_mod,
             get_thumbs,
+            get_details,
             open_store,
             set_language,
             log_message,
