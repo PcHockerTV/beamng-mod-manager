@@ -8,6 +8,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- **Browse repository** (prototype): search, filter and install mods from beamng.com right in the app, without the browser window. Tiles with category and download count, details with version, rating and screenshots. The data comes from the unofficial [BeamNG Mod Index API](https://github.com/Neon727/BeamNG-Mod-Index-API) by Neon727, the app says so before the first request. Images and mods still come directly from beamng.com, and downloads pass the same safety check as before. The built-in browser stays.
 - The main window and the mod browser remember their size, position and maximized state and reopen the way they were closed. On Linux with Wayland only size and maximized state are restored, because Wayland does not let apps place their own windows.
 
 ## [0.6.1] – 2026-12-18

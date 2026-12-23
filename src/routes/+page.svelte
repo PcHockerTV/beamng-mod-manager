@@ -12,6 +12,7 @@
     findProblems, getIgnored, setIgnored, type Problem,
     logMessage, openLogFolder, scanCleanup, runCleanup, type CleanupItem, type CleanupCategory,
     getQuarantine, resolveQuarantine, onQuarantineChanged, virusTotal, virusTotalHash, type Quarantined,
+    indexList, indexDetail, installResource, type IndexMod, type IndexPage, type IndexDetail, type IndexSort,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
   import { t, hasKey, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
@@ -25,7 +26,7 @@
   let conflicts = $state<Conflict[]>([]);
   let checkingConflicts = $state(false);
   let query = $state("");
-  let tab = $state<"mods" | "conflicts">("mods");
+  let tab = $state<"mods" | "conflicts" | "index">("mods");
   let loading = $state(true);
   let running = $state(false);
   let toast = $state("");
@@ -205,6 +206,81 @@
   let dlErrors = $derived(downloads.filter((d) => d.status === "error" || d.status === "blocked").length);
   async function loadDownloads() {
     downloads = await getDownloads().catch(() => []);
+  }
+
+  // ---- Mod-Übersicht (Repo in der App) ----
+  const INDEX_HOST = "beamng-api.neondoesstuff.com";
+  const INDEX_OK_KEY = "indexOk";
+  const INDEX_CATS = ["vehicles", "maps", "scenarios", "skins", "mods_of_mods", "ui_apps", "sounds", "license_plates", "track_builder", "automation"];
+  let idxOk = $state(typeof localStorage !== "undefined" && localStorage.getItem(INDEX_OK_KEY) === "1");
+  let idxQuery = $state("");
+  let idxCat = $state("");
+  let idxSort = $state<IndexSort>("newest");
+  let idxPage = $state<IndexPage | null>(null);
+  let idxLoading = $state(false);
+  let idxError = $state("");
+  let idxRun = 0;
+  // Blättern und Wiederholen beziehen sich auf die abgeschickte Suche, nicht auf halb Getipptes im Suchfeld
+  let idxSent = { query: "", page: 1 };
+  let idxList = $state<HTMLElement | null>(null);
+  let idxMod = $state<IndexMod | null>(null);
+  let idxDetail = $state<IndexDetail | null>(null);
+  let idxDetailError = $state("");
+  const idxBroken = new SvelteSet<string>();
+  let idxPages = $derived(idxPage ? Math.max(1, Math.ceil(idxPage.total / idxPage.pageSize)) : 1);
+  let idxInstalled = $derived(new Set(mods.map((m) => meta[m.fileName]?.resourceId).filter((id) => id != null)));
+  let idxBusy = $derived(new Set(downloads.filter((d) => d.status === "running").map((d) => d.resourceId)));
+
+  function catLabel(c: string) {
+    const key = "icat_" + c;
+    return hasKey(key) ? t(key) : c;
+  }
+  function openIndex() {
+    tab = "index";
+    stopSelecting();
+    if (idxOk && !idxPage && !idxLoading) loadIndex(1);
+  }
+  function acceptIndex() {
+    idxOk = true;
+    localStorage.setItem(INDEX_OK_KEY, "1");
+    loadIndex(1);
+  }
+  async function loadIndex(page: number, query = idxQuery.trim()) {
+    const run = ++idxRun;
+    idxSent = { query, page };
+    idxLoading = true;
+    idxError = "";
+    try {
+      const p = await indexList(query, idxCat || null, idxSort, page);
+      if (run !== idxRun) return;
+      idxPage = p;
+      idxList?.scrollTo(0, 0);
+    } catch (e) {
+      if (run !== idxRun) return;
+      idxError = String(e);
+      logMessage("warn", idxError);
+    } finally {
+      if (run === idxRun) idxLoading = false;
+    }
+  }
+  async function showIndexMod(m: IndexMod) {
+    idxMod = m;
+    idxDetail = null;
+    idxDetailError = "";
+    try {
+      const d = await indexDetail(m.id);
+      if (idxMod?.id === m.id) idxDetail = d;
+    } catch (e) {
+      if (idxMod?.id === m.id) idxDetailError = String(e);
+    }
+  }
+  function installIndexMod(m: IndexMod) {
+    if (!selected) return showToast(t("pickInstallFirst"));
+    installResource(m.id, m.title, effectiveTargets).catch(fail);
+  }
+  function day(iso: string) {
+    const d = new Date(iso);
+    return isNaN(d.getTime()) ? iso : d.toLocaleDateString(lang());
   }
 
   // ---- Einstellungen / Design ----
@@ -756,6 +832,9 @@
         {/each}
       </div>
     {/if}
+    <button class="store-btn" class:current={tab === "index"} onclick={openIndex}>
+      <span class="kind">{t("idxTab")}</span><span class="path">{t("idxSub")}</span>
+    </button>
     <button class="store-btn" onclick={() => store()}>
       <span class="kind">{t("beamngRepo")}</span><span class="path">{t("beamngRepoSub")}</span>
     </button>
@@ -781,6 +860,29 @@
   </aside>
 
   <main class="glass content" use:lens={theme()} use:lensGroup={{ theme: theme(), selector: MAIN_LENS }}>
+    {#if tab === "index"}
+    <header>
+      <div class="title">
+        <h2>{t("idxTitle")}</h2>
+        <p class="muted">{idxPage && !idxError ? t("idxCount", { n: idxPage.total.toLocaleString(lang()) }) : " "}</p>
+      </div>
+      {#if idxOk}
+        <form class="actions" onsubmit={(e) => (e.preventDefault(), loadIndex(1))}>
+          <input class="search" placeholder={t("idxSearch")} bind:value={idxQuery} spellcheck="false" />
+          <button class="ghost" disabled={idxLoading}>{t("idxGo")}</button>
+          <select class="set-select" bind:value={idxCat} onchange={() => loadIndex(1)}>
+            <option value="">{t("idxAll")}</option>
+            {#each INDEX_CATS as c (c)}<option value={c}>{catLabel(c)}</option>{/each}
+          </select>
+          <select class="set-select" bind:value={idxSort} onchange={() => loadIndex(1)}>
+            <option value="newest">{t("idxSortNewest")}</option>
+            <option value="downloads">{t("idxSortDownloads")}</option>
+            <option value="title">{t("idxSortTitle")}</option>
+          </select>
+        </form>
+      {/if}
+    </header>
+    {:else}
     <header>
       <div class="title">
         <h2>Mods</h2>
@@ -806,6 +908,7 @@
         <button class="ghost icon" title={t("reload")} onclick={refresh}>↻</button>
       </div>
     </header>
+    {/if}
 
     {#if !inTauri}<p class="banner demo">{t("demo")}</p>{/if}
     {#if running}<p class="banner run">{t("running")}</p>{/if}
@@ -816,6 +919,7 @@
         {t("conflictsProblems")}
         {#if checkingConflicts}<span class="count">…</span>{:else if issueCount}<span class="count bad">{issueCount}</span>{/if}
       </button>
+      <button class:on={tab === "index"} onclick={openIndex}>{t("idxTab")}</button>
     </nav>
 
     {#snippet toggleBtn(m: ModInfo)}
@@ -928,6 +1032,67 @@
           </div>
         </div>
       {/if}
+    {:else if tab === "index"}
+      {#if !idxOk}
+        <div class="idx-intro">
+          <h3>{t("idxIntroTitle")}</h3>
+          <p>{t("idxIntro", { host: INDEX_HOST })}</p>
+          <button class="primary" onclick={acceptIndex}>{t("idxIntroOk")}</button>
+        </div>
+      {:else}
+        <div class="list idx-list" class:stale={idxLoading} bind:this={idxList} use:listGlassAction={{ theme: theme(), mode: listGlass() }}>
+          {#if idxError}
+            <div class="empty">
+              <p>{idxError}</p>
+              <p class="muted">{t("idxFallback")}</p>
+              <button class="ghost" onclick={() => loadIndex(idxSent.page, idxSent.query)}>{t("idxRetry")}</button>
+            </div>
+          {:else if !idxPage}
+            <p class="empty muted">{t("loading")}</p>
+          {:else}
+            <div class="tiles">
+              {#each idxPage.mods as m (m.id)}
+                <div class="tile">
+                  <button class="thumb idx-thumb" onclick={() => showIndexMod(m)} aria-label={m.title}>
+                    {#if m.imageUrl && !idxBroken.has(m.imageUrl)}
+                      <img src={m.imageUrl} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => m.imageUrl && idxBroken.add(m.imageUrl)} />
+                    {:else}
+                      <span class="placeholder">{m.title.slice(0, 2).toUpperCase()}</span>
+                    {/if}
+                    <span class="thumb-badge"><span class="badge">{catLabel(m.category)}</span></span>
+                  </button>
+                  <div class="tile-body">
+                    <button class="idx-name" title={m.title} onclick={() => showIndexMod(m)}>
+                      <span class="ellipsis">{m.title}</span>
+                      <span class="muted small ellipsis">{t("idxBy", { name: m.author })}</span>
+                    </button>
+                    <div class="tile-foot">
+                      {#if idxInstalled.has(m.id)}
+                        <span class="badge on-badge">✓ {t("idxInstalled")}</span>
+                      {:else}
+                        <button class="ghost small-btn" disabled={idxBusy.has(m.id)} onclick={() => installIndexMod(m)}>{idxBusy.has(m.id) ? t("dlBusy") : t("idxInstall")}</button>
+                      {/if}
+                      <span class="size" title={t("idxDownloads", { n: m.downloads.toLocaleString(lang()) })}>⬇ {m.downloads.toLocaleString(lang())}</span>
+                    </div>
+                  </div>
+                </div>
+              {:else}
+                <p class="empty muted">{t("idxNone")}</p>
+              {/each}
+            </div>
+          {/if}
+        </div>
+        <div class="idx-foot">
+          <span class="muted small">{t("idxNote")}</span>
+          {#if idxPage && !idxError && idxPages > 1}
+            <span class="idx-pager">
+              <button class="ghost small-btn" disabled={idxLoading || idxPage.page <= 1} onclick={() => idxPage && loadIndex(idxPage.page - 1, idxSent.query)}>{t("idxPrev")}</button>
+              <span class="small">{t("idxPage", { p: idxPage.page, n: idxPages })}</span>
+              <button class="ghost small-btn" disabled={idxLoading || idxPage.page >= idxPages} onclick={() => idxPage && loadIndex(idxPage.page + 1, idxSent.query)}>{t("idxNext")}</button>
+            </span>
+          {/if}
+        </div>
+      {/if}
     {:else}
       <div class="list" use:listGlassAction={{ theme: theme(), mode: listGlass() }}>
         {#if checkingConflicts}
@@ -1030,6 +1195,48 @@
       <div class="modal-actions">
         <button class="ghost" onclick={() => (confirmDelete = null)}>{t("cancel")}</button>
         <button class="danger" onclick={doDelete}>{t("delete")}</button>
+      </div>
+    </div>
+  </div>
+{/if}
+
+{#if idxMod}
+  {@const m = idxMod}
+  {@const d = idxDetail}
+  <div class="modal-bg" role="presentation" onclick={() => (idxMod = null)}>
+    <div class="glass modal wide" role="dialog" aria-modal="true" tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === "Escape" && (idxMod = null)}>
+      <h3>{m.title}</h3>
+      <p class="muted">{t("idxBy", { name: m.author })} · {catLabel(m.category)} · {t("idxDownloads", { n: m.downloads.toLocaleString(lang()) })}</p>
+      {#if idxDetailError}
+        <p class="warn">{idxDetailError}</p>
+      {:else if !d}
+        <p class="muted">{t("loading")}</p>
+      {:else}
+        <p class="muted">
+          {[
+            d.version && t("idxVersion", { v: d.version }),
+            d.lastUpdate && t("idxUpdated", { d: day(d.lastUpdate) }),
+            d.firstRelease && t("idxReleased", { d: day(d.firstRelease) }),
+          ].filter(Boolean).join(" · ")}
+        </p>
+        {#if d.rating !== null}<p class="muted">★ {t("idxRating", { r: d.rating.toLocaleString(lang(), { maximumFractionDigits: 1 }), n: d.ratingCount })}</p>{/if}
+        {#if d.screenshots.some((s) => !idxBroken.has(s))}
+          <div class="idx-shots">
+            {#each d.screenshots.filter((s) => !idxBroken.has(s)) as s (s)}
+              <img src={s} alt="" loading="lazy" referrerpolicy="no-referrer" onerror={() => idxBroken.add(s)} />
+            {/each}
+          </div>
+        {/if}
+        {#if d.tags.length}<p class="idx-tags">{#each d.tags as tag, i (i)}<span class="badge">{tag}</span>{/each}</p>{/if}
+        {#if d.repoId && mods.some((x) => x.repoId?.toUpperCase() === d.repoId?.toUpperCase())}<p class="warn">{t("idxSubscribed")}</p>{/if}
+      {/if}
+      <p class="muted small">{t("idxNoDescription")}</p>
+      <div class="modal-actions">
+        <button class="ghost" onclick={() => (idxMod = null)}>{t("close")}</button>
+        <button class="ghost" onclick={() => store(`https://www.beamng.com/resources/${m.id}/`)}>{t("idxOpenPage")}</button>
+        <button class="primary" disabled={idxBusy.has(m.id)} onclick={() => installIndexMod(m)}>
+          {idxBusy.has(m.id) ? t("dlBusy") : idxInstalled.has(m.id) ? t("idxAgain") : t("idxInstall")}
+        </button>
       </div>
     </div>
   </div>
@@ -1456,6 +1663,22 @@
   .conflict summary::-webkit-details-marker { display: none; }
   .vs { color: var(--bad); }
   .files { margin: 0; padding: 0 16px 12px 32px; font-family: ui-monospace, monospace; font-size: 0.78rem; color: var(--muted); }
+
+  .store-btn.current { background: rgba(255, 255, 255, 0.16); border-color: var(--edge); }
+  .idx-intro { max-width: 560px; margin: 24px 6px; line-height: 1.5; }
+  .idx-intro h3 { margin: 0; }
+  .idx-list { flex: 1; transition: opacity 0.2s; }
+  .idx-list.stale { opacity: 0.5; }
+  .idx-thumb { padding: 0; border: none; cursor: pointer; }
+  .idx-name { all: unset; cursor: pointer; display: flex; flex-direction: column; min-width: 0; font-weight: 500; }
+  .idx-name .muted { font-weight: 400; }
+  .idx-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; padding-top: 12px; }
+  .idx-pager { display: flex; align-items: center; gap: 10px; margin-left: auto; }
+  .idx-shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; margin: 12px 0; }
+  .idx-shots img { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; border-radius: 10px; background: rgba(0, 0, 0, 0.25); }
+  .idx-list .empty .ghost { margin-top: 14px; }
+  .idx-list .on-badge { margin-left: 0; }
+  .idx-tags { display: flex; flex-wrap: wrap; gap: 6px; }
 
   .modal-bg { position: fixed; inset: 0; z-index: 10; background: rgba(5, 8, 20, 0.45); backdrop-filter: blur(6px); display: grid; place-items: center; }
   .modal { padding: 24px; width: min(420px, 90vw); background: linear-gradient(135deg, rgba(40, 46, 80, 0.85), rgba(20, 24, 45, 0.8)); }

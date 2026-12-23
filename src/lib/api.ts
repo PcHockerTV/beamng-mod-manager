@@ -129,7 +129,7 @@ export async function onBookmarksChanged(cb: () => void): Promise<() => void> {
   const { listen } = await import("@tauri-apps/api/event");
   return listen("bookmarks-changed", () => cb());
 }
-export interface DownloadEntry { id: number; name: string; status: "running" | "ok" | "error" | "blocked"; message: string; startedAt: number }
+export interface DownloadEntry { id: number; name: string; status: "running" | "ok" | "error" | "blocked"; message: string; startedAt: number; resourceId?: number | null }
 export async function getDownloads(): Promise<DownloadEntry[]> {
   if (!inTauri) return [
     { id: 1, name: "drift_park.zip", status: "ok", message: "drift_park.zip", startedAt: 0 },
@@ -235,6 +235,45 @@ export async function getThumbs(modsFolder: string): Promise<Record<string, stri
 }
 export function beamngIcon(resourceId: number): string {
   return `https://www.beamng.com/data/resource_icons/${Math.floor(resourceId / 1000)}/${resourceId}.jpg`;
+}
+
+// ---- Mod-Übersicht in der App (inoffizielle BeamNG Mod Index API) ----
+export type IndexSort = "newest" | "downloads" | "title";
+export interface IndexMod { id: number; title: string; author: string; category: string; imageUrl: string | null; downloads: number }
+export interface IndexPage { page: number; pageSize: number; total: number; mods: IndexMod[] }
+export interface IndexDetail {
+  id: number;
+  repoId: string | null;
+  version: string | null;
+  firstRelease: string | null;
+  lastUpdate: string | null;
+  rating: number | null;
+  ratingCount: number;
+  screenshots: string[];
+  tags: string[];
+}
+const demoIndex: IndexMod[] = (
+  [
+    ["Coastal Drift Park", "maps"], ["Rally Kit for the Covet", "mods_of_mods"], ["Old Town Delivery", "scenarios"], ["Workshop Van", "vehicles"],
+    ["Racing Stripes Pack", "skins"], ["Lap Timer", "ui_apps"], ["Mountain Pass", "maps"], ["Six-Wheel Hauler", "vehicles"], ["Straight-Six Sounds", "sounds"],
+  ] as const
+).map(([title, category], i) => ({ id: i + 1, title, category, author: "demo_author", imageUrl: null, downloads: 48_000 - i * 5_100 }));
+/** Eine Seite aus dem Mod-Index; `category: null` = alle außer Automation-Exporten. */
+export async function indexList(query: string, category: string | null, sort: IndexSort, page: number): Promise<IndexPage> {
+  if (!inTauri) {
+    const mods = demoIndex
+      .filter((m) => m.title.toLowerCase().includes(query.toLowerCase()) && (!category || m.category === category))
+      .sort((a, b) => (sort === "title" ? a.title.localeCompare(b.title) : sort === "downloads" ? b.downloads - a.downloads : b.id - a.id));
+    return { page, pageSize: 50, total: mods.length, mods };
+  }
+  return invoke("index_list", { query, category, sort, page });
+}
+export async function indexDetail(id: number): Promise<IndexDetail> {
+  if (!inTauri) return { id, repoId: null, version: "1.2", firstRelease: "2026-03-01T10:00:00+00:00", lastUpdate: "2026-11-20T10:00:00+00:00", rating: 4.6, ratingCount: 31, screenshots: [], tags: ["demo"] };
+  return invoke("index_detail", { id });
+}
+export async function installResource(id: number, title: string, modsFolders: string[]): Promise<void> {
+  if (inTauri) await invoke("install_resource", { id, title, modsFolders });
 }
 
 // ---- Profile ----

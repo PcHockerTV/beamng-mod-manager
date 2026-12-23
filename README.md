@@ -31,6 +31,7 @@ AI notice: This project was created with AI assistance. Most of the code and doc
 - **Conflicts & problems:** shows mods that ship the same files and detects typical mistakes (broken zips, wrong folder structure, incomplete vehicles or maps). Anything that is fine can be ignored.
 - **Profiles:** several mod sets per installation, e.g. a test profile. Switching only moves files, nothing is copied.
 - **Find mods:** beamng.com or any address in the built-in browser, downloads go straight into the mods folder. Bookmarks and download history included.
+- **Browse repository:** search and install mods from beamng.com right in the app, without a browser window (data from an unofficial community API, see below).
 - **Updates** for mods from beamng.com, **install a zip file** from disk.
 - **Install target:** Linux native, Proton or both. Mods can be copied between installations.
 - **Safety check:** mods with programs or scripts for the operating system are not installed without asking (no virus scanner, see below).
@@ -64,6 +65,11 @@ What changed in which version is in the [CHANGELOG](CHANGELOG.md).
 
 ## Online sources
 
+- **Browse repository (in the app):** search, categories and sorting come from the unofficial
+  [BeamNG Mod Index API](https://github.com/Neon727/BeamNG-Mod-Index-API) by Neon727 (`beamng-api.neondoesstuff.com`).
+  Its operator sees your IP address and search terms, so nothing is requested before you agree once. Answers are kept
+  in memory for an hour and the app stays below the API's limit of 15 requests per minute. Images and mod files are loaded
+  directly from beamng.com. "All" hides the roughly 21,000 Automation exports, they have their own category.
 - **Built-in browser:** "BeamNG repository" opens beamng.com in its own window, "Other website" asks for
   an address or a bookmark. The bar in that window has an address field and ☆ to bookmark pages
   (`<app data>/bookmarks.json`). Every download is intercepted, checked (must be a zip) and goes straight
@@ -134,7 +140,7 @@ from the backup and keeps everything else. Restoring is locked while BeamNG is r
 - Other sites and file hosters work like in any browser (pages, wait times, ads). Only when you click a
   direct file link (.zip/.rar/.7z) there does the app save that file itself, because the built-in Linux
   browser cannot do that reliably. beamng.com download links are fetched directly.
-- The app's own requests (only the update check on beamng.com) are spaced out and identify themselves as
+- The app's own requests (update check and installs on beamng.com, the mod index) identify themselves as
   `BeamNG-Mod-Manager/<version> (+https://github.com/PcHockerTV/beamng-mod-manager)`, so site operators
   know who is asking and how to reach us.
 - No logins, captchas or paywalls are bypassed, and no data is collected.

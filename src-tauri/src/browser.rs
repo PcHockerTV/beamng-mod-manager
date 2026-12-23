@@ -68,6 +68,8 @@ pub struct DownloadEntry {
     /// Fehlermeldung bzw. installierte Dateien
     pub message: String,
     pub started_at: u64,
+    /// Aus der Mod-Übersicht der App: Resource-ID auf beamng.com
+    pub resource_id: Option<u64>,
 }
 
 fn name_from_url(url: &Url) -> String {
@@ -89,13 +91,13 @@ pub fn downloads_changed(app: &AppHandle) {
     let _ = app.emit_to("main", "downloads-changed", ());
 }
 
-fn dl_start(app: &AppHandle, name: String) -> u64 {
+fn dl_start(app: &AppHandle, name: String, resource_id: Option<u64>) -> u64 {
     log::info!("Download gestartet: {name}");
     let state = app.state::<AppState>();
     let id = {
         let mut list = state.downloads.lock().unwrap();
         let id = list.last().map(|d| d.id + 1).unwrap_or(1);
-        list.push(DownloadEntry { id, name, status: DlStatus::Running, message: String::new(), started_at: store::now() });
+        list.push(DownloadEntry { id, name, status: DlStatus::Running, message: String::new(), started_at: store::now(), resource_id });
         id
     };
     downloads_changed(app);
@@ -431,10 +433,34 @@ fn fetch_ourselves(app: AppHandle, url: Url) {
     }
     let page = app.state::<AppState>().page.lock().unwrap().clone();
     std::thread::spawn(move || {
-        let id = dl_start(&app, name_from_url(&url));
+        let id = dl_start(&app, name_from_url(&url), None);
         notify(&app, None, t("Lade herunter …", "Downloading …"));
         let res = tmp_dir(&app).and_then(|dir| store::http().and_then(|c| store::download_url(&c, &url, page.as_ref(), &dir)));
         finish(&app, id, res, &url, page, mods_folders, false);
+    });
+}
+
+/// Mod aus der Übersicht in der App installieren. Die Version kommt frisch von der Mod-Seite,
+/// weil der Index Stunden hinterherhinken kann.
+pub fn install_resource(app: AppHandle, resource_id: u64, title: String, mods_folders: Vec<PathBuf>) {
+    let busy = app.state::<AppState>().downloads.lock().unwrap().iter().any(|d| d.resource_id == Some(resource_id) && d.status == DlStatus::Running);
+    if busy || mods_folders.is_empty() {
+        return;
+    }
+    let id = dl_start(&app, title, Some(resource_id));
+    std::thread::spawn(move || {
+        let page: Url = store::resource_page(resource_id).parse().unwrap();
+        let mut req_url = page.clone();
+        let res = (|| {
+            let client = store::http()?;
+            let version = store::fetch_latest_version(&client, resource_id)?.ok_or(t(
+                "Kein direkter Download auf der Mod-Seite gefunden. Öffne die Mod-Seite und lade ihn dort herunter.",
+                "No direct download found on the mod page. Open the mod page and download it there.",
+            ))?;
+            req_url = page.join(&format!("download?version={version}")).map_err(|e| e.to_string())?;
+            store::download_beamng(&client, resource_id, version, &tmp_dir(&app)?)
+        })();
+        finish(&app, id, res, &req_url, Some(page), mods_folders, false);
     });
 }
 
@@ -535,7 +561,7 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
                         real.clone()
                     };
                     let page = state.page.lock().unwrap().clone();
-                    let id = dl_start(&dl_app, name.clone());
+                    let id = dl_start(&dl_app, name.clone(), None);
                     state.pending.lock().unwrap().insert(real, Pending { id, url: url.clone(), page, name, mods_folders });
                     notify(&dl_app, None, t("Lade herunter …", "Downloading …"));
                     true
