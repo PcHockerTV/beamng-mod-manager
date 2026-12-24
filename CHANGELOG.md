@@ -15,6 +15,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - Linux with Nvidia: closing the mod browser or the app should no longer make the system report a crash of "WebKitWebProcess". The crash happened in the graphics driver while the page process was cleaning up. The app now ends that process directly.
+- Linux: downloads in the mod browser whose link does not end in .zip, .rar or .7z now go through the app and into the mods folder. Before, they silently ended up in the normal downloads folder.
 
 ## [0.6.1] – 2026-12-18
 

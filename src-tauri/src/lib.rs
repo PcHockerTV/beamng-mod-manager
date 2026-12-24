@@ -16,7 +16,7 @@ mod profiles;
 mod security;
 mod store;
 mod thumbs;
-mod webproc;
+mod webkit;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -875,6 +875,7 @@ pub fn run() {
             if let Ok(dir) = app.path().app_data_dir() {
                 app.state::<AppState>().index.load_key(dir.join("index-api-key"));
             }
+            webkit::catch_downloads(app.handle());
             Ok(())
         })
         // Fenstergröße, -position und Maximiert-Zustand merken (Hauptfenster + Mod-Browser).
@@ -947,5 +948,5 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten der Anwendung")
-        .run(|app, event| webproc::on_run_event(app, &event));
+        .run(|app, event| webkit::on_run_event(app, &event));
 }
