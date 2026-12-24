@@ -658,6 +658,55 @@ mod tests {
         assert!(api.key_status().own_rejected);
     }
 
+    /// Alle Wege melden 429, jeder mit eigenem Retry-After: verständliche Meldung mit der kürzesten
+    /// Wartezeit, und bis dahin geht keine weitere Anfrage raus.
+    #[test]
+    fn explains_when_every_way_is_limited() {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = Url::parse(&format!("http://{}/", l.local_addr().unwrap())).unwrap();
+        let count = Arc::new(Mutex::new(0));
+        let seen = count.clone();
+        std::thread::spawn(move || {
+            for s in l.incoming() {
+                let mut s = s.unwrap();
+                let mut head = vec![];
+                let mut b = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && s.read(&mut b).unwrap_or(0) == 1 {
+                    head.push(b[0]);
+                }
+                let head = String::from_utf8(head).unwrap();
+                *seen.lock().unwrap() += 1;
+                let (limit, retry) = if head.contains("good-key") { (120, 50) } else if head.contains("shared-key") { (120, 20) } else { (15, 40) };
+                let _ = write!(s, "HTTP/1.1 429 Too Many Requests\r\nx-ratelimit-limit: {limit}\r\nretry-after: {retry}\r\nconnection: close\r\ncontent-length: 0\r\n\r\n");
+            }
+        });
+        let shared = || Some("shared-key".to_string());
+        let get = |api: &IndexApi, path: &str| api.get_with(url.join(path).unwrap(), shared()).unwrap_err();
+        // Die Meldung rundet auf
+        let waits_20 = |m: &str| m.contains(" 21 ") || m.contains(" 20 ");
+
+        let api = IndexApi::default();
+        let msg = get(&api, "a");
+        assert!(waits_20(&msg) && msg.contains("API"), "{msg}");
+        assert!(waits_20(&get(&api, "b")));
+        assert_eq!(*count.lock().unwrap(), 2);
+
+        // Mit eigenem Schlüssel: der Tipp entfällt, und der Schlüssel gilt weiter
+        let api = IndexApi::default();
+        api.inner.lock().unwrap().own_key = Some("good-key".into());
+        let msg = get(&api, "a");
+        assert!(waits_20(&msg) && !msg.contains("API"), "{msg}");
+        assert!(!api.key_status().own_rejected);
+        assert_eq!(*count.lock().unwrap(), 5);
+
+        // Schon Geladenes bleibt auch nach Ablauf der Stunde sichtbar
+        let old = Instant::now().checked_sub(TTL);
+        if let Some(old) = old {
+            api.inner.lock().unwrap().remember(url.join("c").unwrap().to_string(), Arc::new("alt".into()), old);
+            assert_eq!(*api.get_with(url.join("c").unwrap(), shared()).unwrap(), "alt");
+        }
+    }
+
     #[test]
     fn stores_the_own_key() {
         assert_eq!(clean_key(" bng_abc-123_x\n").as_deref(), Some("bng_abc-123_x"));
