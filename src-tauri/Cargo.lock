@@ -284,6 +284,7 @@ dependencies = [
  "tempfile",
  "trash",
  "url",
+ "webkit2gtk",
  "winreg 0.55.0",
  "zip",
 ]
