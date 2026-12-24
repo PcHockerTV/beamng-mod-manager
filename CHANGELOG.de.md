@@ -7,6 +7,8 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ## [Unveröffentlicht]
 
+## [0.7.0] – 2026-12-24
+
 ### Neu
 - **Mod-Infos und Kategorien:** Die Mod-Liste zeigt pro Mod Kategorie (Fahrzeug, Karte, Skin …), Alpha/Beta-Hinweis des Autors, Titel, Autor und Version. „Details“ (Klick auf die Infozeile oder „⋯“) zeigt dazu Datum, Bewertung, enthaltene Fahrzeuge und Karten und den Link zur Mod-Seite. Filtern geht nach Kategorie und Status, sortieren nach Name, Kategorie, Größe oder letztem Update. Die Suche findet jetzt auch Titel und Autor. Alles wird aus den Mod-Dateien gelesen, ohne Netzabfrage.
 - **Repo durchsuchen** (Prototyp): Mods von beamng.com direkt in der App suchen, filtern und installieren, ohne Browserfenster. Kacheln mit Kategorie und Downloadzahl, Details mit Version, Bewertung und Screenshots. Die Daten kommen aus der inoffiziellen [BeamNG Mod Index API](https://github.com/Neon727/BeamNG-Mod-Index-API) von Neon727, darauf weist die App vor der ersten Anfrage hin. Bilder und Mods kommen weiter direkt von beamng.com, Downloads laufen durch dieselbe Sicherheitsprüfung wie bisher. Der eingebaute Browser bleibt.
@@ -127,7 +129,8 @@ Erste Version.
 - Oberfläche im Liquid-Glass-Look, eigenes App-Icon.
 - Installer: AppImage, .rpm, .deb (Linux) und Setup/MSI (Windows), gebaut per GitHub Actions.
 
-[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.1...HEAD
+[Unveröffentlicht]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.1...v0.7.0
 [0.6.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/PcHockerTV/beamng-mod-manager/compare/v0.5.0...v0.5.1
