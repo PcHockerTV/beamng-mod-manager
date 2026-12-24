@@ -16,6 +16,7 @@ mod profiles;
 mod security;
 mod store;
 mod thumbs;
+mod webproc;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -920,6 +921,7 @@ pub fn run() {
             scan_cleanup,
             run_cleanup
         ])
-        .run(tauri::generate_context!())
-        .expect("Fehler beim Starten der Anwendung");
+        .build(tauri::generate_context!())
+        .expect("Fehler beim Starten der Anwendung")
+        .run(|app, event| webproc::on_run_event(app, &event));
 }

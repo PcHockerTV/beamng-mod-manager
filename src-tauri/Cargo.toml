@@ -36,6 +36,10 @@ sha2 = "0.10"
 regex = "1"
 tauri-plugin-window-state = "2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Gleiche Version wie wry/tauri, nur um den WebKit-Prozess beim Schließen zu beenden (webproc.rs)
+webkit2gtk = "3"
+
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
 
