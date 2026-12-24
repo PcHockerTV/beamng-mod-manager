@@ -7,7 +7,7 @@
 //! 3. Links, die einen neuen Tab öffnen wollen -> im selben Fenster öffnen (sonst passiert nichts).
 
 use crate::i18n::t;
-use crate::{bookmarks, record_meta, store, tmp_dir, AppState, StoreEvent};
+use crate::{bookmarks, record_meta, settings, store, tmp_dir, AppState, StoreEvent};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -59,16 +59,28 @@ pub enum DlStatus {
     Running,
     Ok,
     Error,
-    /// Wartet auf Entscheidung: enthält Programme fürs Betriebssystem
+    /// Wartet auf Entscheidung: kommt von einer anderen Webseite oder enthält Programme fürs Betriebssystem
     Blocked,
 }
 
-/// Gesperrter Download, der auf "Trotzdem installieren" oder "Verwerfen" wartet.
+/// Was der Nutzer für einen Download schon bestätigt hat.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub enum Approved {
+    Nothing,
+    /// Die Herkunft. Enthaltene Programme werden trotzdem noch gemeldet.
+    Source,
+    /// Auch die enthaltenen Programme
+    Programs,
+}
+
+/// Zurückgehaltener Download, der auf "Installieren" oder "Verwerfen" wartet.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Quarantined {
     pub id: u64,
     pub name: String,
+    /// Gesetzt, wenn nur nach der Herkunft gefragt wird: der Server, von dem die Datei kommt
+    pub source: Option<String>,
     pub executables: Vec<String>,
     pub sha256: String,
     #[serde(skip)]
@@ -115,11 +127,13 @@ fn downloads_json(app: &AppHandle) -> String {
     serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
 }
 
-/// Läuft schon so viel, dass kein weiterer Download aus dem Browserfenster angenommen wird?
+/// Läuft oder wartet schon so viel, dass kein weiterer Download aus dem Browserfenster angenommen wird?
 fn too_many(app: &AppHandle) -> bool {
-    let n = app.state::<AppState>().downloads.lock().unwrap().iter().filter(|d| d.status == DlStatus::Running).count();
+    let state = app.state::<AppState>();
+    let running = state.downloads.lock().unwrap().iter().filter(|d| d.status == DlStatus::Running).count();
+    let n = running + state.quarantine.lock().unwrap().len();
     if n >= MAX_RUNNING {
-        log::warn!("Download abgelehnt, es laufen schon {n}");
+        log::warn!("Download abgelehnt, es laufen oder warten schon {n}");
     }
     n >= MAX_RUNNING
 }
@@ -136,8 +150,10 @@ fn dl_start(app: &AppHandle, name: String, resource_id: Option<u64>) -> u64 {
     log::info!("Download gestartet: {name}");
     let state = app.state::<AppState>();
     let id = {
+        // Fortlaufend, auch wenn die Liste geleert wird: Wartende Downloads werden über die ID bestätigt
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut list = state.downloads.lock().unwrap();
-        let id = list.last().map(|d| d.id + 1).unwrap_or(1);
         list.push(DownloadEntry { id, name, status: DlStatus::Running, message: String::new(), started_at: store::now(), resource_id });
         id
     };
@@ -397,9 +413,29 @@ fn notify(app: &AppHandle, ok: Option<bool>, msg: &str) {
     }
 }
 
+/// Server, nach dem gefragt werden muss. `None`: Die Datei kommt verschlüsselt direkt von beamng.com.
+/// Es zählt nur die Adresse der Datei, nicht die Seite, auf der der Link stand.
+fn foreign_source(url: &Url) -> Option<String> {
+    let trusted = url.scheme() == "https" && store::origin_of(url) == store::Origin::Beamng;
+    (!trusted).then(|| url.host_str().unwrap_or("?").to_string())
+}
+
+/// Download zurückhalten und im Hauptfenster fragen. Nicht im Browserfenster: Dort könnte die Seite selbst zustimmen.
+fn hold(app: &AppHandle, q: Quarantined, msg: &str) {
+    let (id, name) = (q.id, q.name.clone());
+    app.state::<AppState>().quarantine.lock().unwrap().push(q);
+    dl_finish(app, id, DlStatus::Blocked, Some(name), msg.into());
+    notify(app, Some(false), msg);
+    let _ = app.emit_to("main", "quarantine-changed", ());
+    if let Some(m) = app.get_webview_window("main") {
+        let _ = m.unminimize();
+        let _ = m.set_focus();
+    }
+}
+
 /// Heruntergeladene Datei installieren (ins erste Ziel, dann in die weiteren kopieren),
 /// Herkunft merken, alle informieren.
-pub(crate) fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folders: Vec<PathBuf>, force: bool) {
+pub(crate) fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folders: Vec<PathBuf>, approved: Approved) {
     let Some(first) = mods_folders.first().cloned() else { return };
     let dl_name = result.as_ref().ok().map(|(_, n)| n.clone());
     let folder = first.to_string_lossy().into_owned();
@@ -410,16 +446,23 @@ pub(crate) fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String),
         }
     }
     let installed = result.and_then(|(file, name)| {
-        let files = match store::install_file_checked(&file, &first, &name, force)? {
+        let held = |file, source, executables, sha256| Quarantined { id, name: name.clone(), source, executables, sha256, file, req_url: Some(req_url.clone()), page: page.clone(), mods_folders: mods_folders.clone() };
+        // Was gar keine Zip ist, wird unten ohnehin abgelehnt, da lohnt keine Frage
+        if approved < Approved::Source
+            && let Some(host) = foreign_source(req_url)
+            && store::is_zip(&file)
+            && settings::load(app).ask_other_sites
+        {
+            let msg = format!("{} {host}. {}", t("Noch nicht installiert, kommt von", "Not installed yet, comes from"), t("Bitte im Hauptfenster bestätigen.", "Please confirm in the main window."));
+            hold(app, held(file, Some(host), vec![], String::new()), &msg);
+            return Err(String::new());
+        }
+        let files = match store::install_file_checked(&file, &first, &name, approved == Approved::Programs)? {
             store::Install::Done(f) => f,
             store::Install::Blocked(executables) => {
                 let sha256 = crate::security::sha256_file(&file).unwrap_or_default();
-                let q = Quarantined { id, name: name.clone(), executables: executables.clone(), sha256, file, req_url: Some(req_url.clone()), page: page.clone(), mods_folders: mods_folders.clone() };
-                app.state::<AppState>().quarantine.lock().unwrap().push(q);
-                let msg = store::blocked_message(&executables);
-                dl_finish(app, id, DlStatus::Blocked, Some(name), msg.clone());
-                notify(app, Some(false), &format!("{msg} {}", t("Entscheide im Hauptfenster, ob er trotzdem installiert wird.", "Decide in the main window whether to install it anyway.")));
-                let _ = app.emit_to("main", "quarantine-changed", ());
+                let msg = format!("{} {}", store::blocked_message(&executables), t("Entscheide im Hauptfenster, ob er trotzdem installiert wird.", "Decide in the main window whether to install it anyway."));
+                hold(app, held(file, None, executables, sha256), &msg);
                 return Err(String::new());
             }
         };
@@ -479,7 +522,7 @@ fn fetch_ourselves(app: AppHandle, url: Url) {
         let id = dl_start(&app, name_from_url(&url), None);
         notify(&app, None, t("Lade herunter …", "Downloading …"));
         let res = tmp_dir(&app).and_then(|dir| store::http().and_then(|c| store::download_url(&c, &url, page.as_ref(), &dir)));
-        finish(&app, id, res, &url, page, mods_folders, false);
+        finish(&app, id, res, &url, page, mods_folders, Approved::Nothing);
     });
 }
 
@@ -503,7 +546,7 @@ pub fn install_resource(app: AppHandle, resource_id: u64, title: String, mods_fo
             req_url = page.join(&format!("download?version={version}")).map_err(|e| e.to_string())?;
             store::download_beamng(&client, resource_id, version, &tmp_dir(&app)?)
         })();
-        finish(&app, id, res, &req_url, Some(page), mods_folders, false);
+        finish(&app, id, res, &req_url, Some(page), mods_folders, Approved::Nothing);
     });
 }
 
@@ -645,7 +688,7 @@ pub fn handle_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
                         .and_then(|dir| store::http().and_then(|c| store::download_url(&c, &p.url, p.page.as_ref(), &dir)))
                         .map_err(|e| format!("{} „{}“: {e}", t("Download fehlgeschlagen:", "Download failed:"), p.name))
                 };
-                finish(&app, p.id, res, &p.url, p.page, p.mods_folders, false);
+                finish(&app, p.id, res, &p.url, p.page, p.mods_folders, Approved::Nothing);
             });
             true
         }
@@ -653,19 +696,36 @@ pub fn handle_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
     }
 }
 
-/// Gesperrten Download trotzdem installieren oder verwerfen.
-pub fn resolve_quarantine(app: &AppHandle, id: u64, install: bool) -> Result<(), String> {
-    let q = {
+/// Zurückgehaltenen Download installieren oder verwerfen. `remember`: künftig nicht mehr nach der Herkunft fragen.
+pub fn resolve_quarantine(app: &AppHandle, id: u64, install: bool, remember: bool) -> Result<(), String> {
+    let (q, more) = {
         let state = app.state::<AppState>();
         let mut list = state.quarantine.lock().unwrap();
         let pos = list.iter().position(|q| q.id == id).ok_or(t("Nicht mehr vorhanden.", "No longer available."))?;
-        list.remove(pos)
+        (list.remove(pos), !list.is_empty())
     };
     let _ = app.emit_to("main", "quarantine-changed", ());
     if install {
-        log::warn!("Download #{id} {}: trotz Warnung installiert (Nutzer bestätigt)", q.name);
+        let approved = match &q.source {
+            Some(host) => {
+                log::info!("Download #{id} {}: Herkunft {host} bestätigt (künftig nicht mehr fragen: {remember})", q.name);
+                if remember && let Err(e) = settings::set_ask_other_sites(app, false) {
+                    log::warn!("Einstellungen: {e}");
+                }
+                Approved::Source
+            }
+            None => {
+                log::warn!("Download #{id} {}: trotz Warnung installiert (Nutzer bestätigt)", q.name);
+                Approved::Programs
+            }
+        };
+        // Zurück zur Webseite, wenn nichts mehr zu entscheiden ist. Hält `finish` die Datei wegen
+        // enthaltener Programme erneut zurück, holt es das Hauptfenster wieder nach vorn.
+        if !more && let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.set_focus();
+        }
         let url = q.req_url.clone().unwrap_or_else(|| Url::parse("https://invalid/").unwrap());
-        finish(app, id, Ok((q.file, q.name)), &url, q.page, q.mods_folders, true);
+        finish(app, id, Ok((q.file, q.name)), &url, q.page, q.mods_folders, approved);
     } else {
         log::info!("Download #{id} {}: verworfen", q.name);
         let _ = std::fs::remove_file(&q.file);
@@ -684,6 +744,16 @@ mod tests {
         assert_eq!(action_of(&u(&format!("{}bookmark/add?u=x", action_base()))), Some(Some("bookmark/add")));
         assert_eq!(action_of(&u("https://bmm.invalid/close")), Some(None));
         assert_eq!(action_of(&u("https://example.com/close")), None);
+    }
+
+    #[test]
+    fn asks_for_everything_but_beamng() {
+        let s = |u: &str| foreign_source(&Url::parse(u).unwrap());
+        assert_eq!(s("https://www.beamng.com/resources/1/download?version=2"), None);
+        assert_eq!(s("https://mods.example.net/a.zip").as_deref(), Some("mods.example.net"));
+        assert_eq!(s("https://beamng.com.example.net/a.zip").as_deref(), Some("beamng.com.example.net"));
+        assert_eq!(s("http://www.beamng.com/resources/1/download").as_deref(), Some("www.beamng.com"));
+        assert!(Approved::Nothing < Approved::Source && Approved::Source < Approved::Programs);
     }
 
     #[test]

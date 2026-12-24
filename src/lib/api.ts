@@ -413,14 +413,27 @@ export async function openLogFolder(): Promise<void> {
 }
 
 // ---- Sicherheit ----
-export interface Quarantined { id: number; name: string; executables: string[]; sha256: string }
-let demoQuarantine: Quarantined[] = [{ id: 4, name: "free_paid_car_pack.zip", executables: ["setup.exe", "tools/patch.bat"], sha256: "0".repeat(64) }];
+/** `source`: nur Nachfrage zur Herkunft (Server der Datei), sonst Warnung wegen enthaltener Programme. */
+export interface Quarantined { id: number; name: string; source: string | null; executables: string[]; sha256: string }
+let demoQuarantine: Quarantined[] = [{ id: 4, name: "free_paid_car_pack.zip", source: null, executables: ["setup.exe", "tools/patch.bat"], sha256: "0".repeat(64) }, { id: 5, name: "drift_coupe.zip", source: "mods.example.com", executables: [], sha256: "" }];
 export async function getQuarantine(): Promise<Quarantined[]> {
   return inTauri ? invoke("get_quarantine") : [...demoQuarantine];
 }
-export async function resolveQuarantine(id: number, install: boolean): Promise<void> {
-  if (!inTauri) return void (demoQuarantine = demoQuarantine.filter((q) => q.id !== id));
-  return invoke("resolve_quarantine", { id, install });
+export async function resolveQuarantine(id: number, install: boolean, remember = false): Promise<void> {
+  if (!inTauri) {
+    if (install && remember) demoAsk = false;
+    return void (demoQuarantine = demoQuarantine.filter((q) => q.id !== id));
+  }
+  return invoke("resolve_quarantine", { id, install, remember });
+}
+let demoAsk = true;
+/** Vor dem Installieren nachfragen, wenn ein Download nicht von beamng.com kommt? */
+export async function getAskOtherSites(): Promise<boolean> {
+  return inTauri ? invoke("get_ask_other_sites") : demoAsk;
+}
+export async function setAskOtherSites(ask: boolean): Promise<void> {
+  if (!inTauri) return void (demoAsk = ask);
+  return invoke("set_ask_other_sites", { ask });
 }
 export async function onQuarantineChanged(cb: () => void): Promise<() => void> {
   if (!inTauri) return () => {};

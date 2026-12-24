@@ -11,7 +11,7 @@
     getProfiles, switchProfile, createProfile, renameProfile, deleteProfile, assignProfile, relPath, type InstallProfiles, type Profile,
     findProblems, getIgnored, setIgnored, type Problem,
     logMessage, openLogFolder, scanCleanup, runCleanup, type CleanupItem, type CleanupCategory,
-    getQuarantine, resolveQuarantine, onQuarantineChanged, virusTotal, virusTotalHash, type Quarantined,
+    getQuarantine, resolveQuarantine, onQuarantineChanged, getAskOtherSites, setAskOtherSites, virusTotal, virusTotalHash, type Quarantined,
     indexKeyStatus, setIndexKey, openIndexLink, type IndexKeyStatus, indexList, indexDetail, installResource, type IndexMod, type IndexPage, type IndexDetail, type IndexSort,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
@@ -140,11 +140,26 @@
   }
 
   // ---- Sicherheit: gesperrte Mods ----
-  type Warn = { name: string; executables: string[]; sha256?: string; dl?: number; zipPath?: string };
+  type Warn = { name: string; source?: string | null; executables: string[]; sha256?: string; dl?: number; zipPath?: string };
   let quarantine = $state<Quarantined[]>([]);
   let zipWarn = $state<Warn | null>(null);
   let warnBusy = $state(false);
   let warn = $derived<Warn | null>(zipWarn ?? (quarantine[0] ? { ...quarantine[0], dl: quarantine[0].id } : null));
+  let dontAsk = $state(false);
+  let askSites = $state(true);
+  $effect(() => {
+    if (showSettings) getAskOtherSites().then((v) => (askSites = v)).catch(fail);
+  });
+  async function toggleAskSites(e: Event) {
+    const box = e.currentTarget as HTMLInputElement;
+    try {
+      await setAskOtherSites(box.checked);
+      askSites = box.checked;
+    } catch (err) {
+      box.checked = askSites;
+      fail(err);
+    }
+  }
   async function loadQuarantine() {
     quarantine = await getQuarantine().catch(() => []);
   }
@@ -154,7 +169,8 @@
     warnBusy = true;
     try {
       if (w.dl !== undefined) {
-        await resolveQuarantine(w.dl, install);
+        await resolveQuarantine(w.dl, install, !!w.source && dontAsk);
+        dontAsk = false;
         await loadQuarantine();
       } else {
         zipWarn = null;
@@ -1600,7 +1616,16 @@
 
 {#if warn}
   <div class="modal-bg warn-bg" role="presentation">
-    <div class="glass modal warn-modal" role="alertdialog" aria-modal="true" tabindex="-1">
+    <div class="glass modal" class:warn-modal={!warn.source} role="alertdialog" aria-modal="true" tabindex="-1">
+      {#if warn.source}
+      <h3>{t("askTitle", { name: warn.name })}</h3>
+      <p class="muted">{t("askText", { host: warn.source })}</p>
+      <label class="check ask-never"><input type="checkbox" bind:checked={dontAsk} /> <span>{t("askNever")} <span class="muted small">{t("askNeverSub")}</span></span></label>
+      <div class="modal-actions">
+        <button class="ghost" disabled={warnBusy} onclick={() => decide(false)}>{t("warnDiscard")}</button>
+        <button class="primary" disabled={warnBusy} onclick={() => decide(true)}>{t("askInstall")}</button>
+      </div>
+      {:else}
       <h3>⛔ {t("warnTitle", { name: warn.name })}</h3>
       <p class="muted">{t("warnText")}</p>
       <ul class="del-list exe-list">
@@ -1616,6 +1641,7 @@
         <button class="ghost danger-text" disabled={warnBusy} onclick={() => decide(true)}>{t("warnInstall")}</button>
         <button class="primary" disabled={warnBusy} onclick={() => decide(false)}>{t("warnDiscard")}</button>
       </div>
+      {/if}
     </div>
   </div>
 {/if}
@@ -1667,6 +1693,13 @@
           </div>
         </div>
       {/if}
+      <label class="set-row">
+        <span class="set-label">
+          <span>{t("askSites")}</span>
+          <span class="muted small">{t("askSitesSub")}</span>
+        </span>
+        <span class="check"><input type="checkbox" checked={askSites} onchange={toggleAskSites} /></span>
+      </label>
       <div class="set-block" bind:this={keyBlock}>
         <div class="set-label">
           <span>{t("idxKey")}</span>
@@ -1989,6 +2022,7 @@
   .danger-ic { color: #ff8a7a !important; }
   .sec-note { margin: 14px 6px 0; }
   .warn-bg { z-index: 30; }
+  .ask-never { margin-top: 14px; }
   .warn-modal { border-color: rgba(255, 138, 122, 0.6); width: min(480px, 92vw); }
   .exe-list code { font-size: 0.8rem; }
   .dl-btn.bad { border-color: rgba(255, 138, 122, 0.6); }

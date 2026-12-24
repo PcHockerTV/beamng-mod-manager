@@ -18,6 +18,7 @@ Format based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Linux: downloads in the mod browser whose link does not end in .zip, .rar or .7z now go through the app and into the mods folder. Before, they silently ended up in the normal downloads folder.
 
 ### Security
+- When a download in the mod browser does not come from beamng.com, the app asks before installing it. "Don't ask again" turns this off, the settings turn it back on. The warning about included programs is not affected.
 - The app was reviewed for security issues before this release. Websites in the mod browser are now separated more strictly from the app, and the main window does not load foreign code (Content Security Policy).
 - The safety check for mods recognizes more disguised programs and scripts. Files that cannot be checked are reported instead of skipped.
 - Backups and file names from the web are checked more strictly, and simultaneous downloads no longer get in each other's way.

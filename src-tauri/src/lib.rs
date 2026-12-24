@@ -14,6 +14,7 @@ mod manage;
 mod mods;
 mod profiles;
 mod security;
+mod settings;
 mod store;
 mod thumbs;
 mod webkit;
@@ -45,7 +46,7 @@ pub(crate) struct AppState {
     pub downloads: Mutex<Vec<browser::DownloadEntry>>,
     /// Profile und Ignorier-Liste nur nacheinander anfassen
     pub profile_lock: Mutex<()>,
-    /// Gesperrte Downloads (enthalten Programme), warten auf Entscheidung
+    /// Zurückgehaltene Downloads (andere Webseite oder Programme darin), warten auf Entscheidung
     pub quarantine: Mutex<Vec<browser::Quarantined>>,
     /// Mod-Übersicht in der App (Zwischenspeicher + Anfragezähler)
     pub index: index_api::IndexApi,
@@ -311,10 +312,20 @@ fn get_quarantine(app: tauri::AppHandle) -> Vec<browser::Quarantined> {
 }
 
 #[tauri::command]
-async fn resolve_quarantine(app: tauri::AppHandle, id: u64, install: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || browser::resolve_quarantine(&app, id, install))
+async fn resolve_quarantine(app: tauri::AppHandle, id: u64, install: bool, remember: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || browser::resolve_quarantine(&app, id, install, remember.unwrap_or(false)))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_ask_other_sites(app: tauri::AppHandle) -> bool {
+    settings::load(&app).ask_other_sites
+}
+
+#[tauri::command]
+fn set_ask_other_sites(app: tauri::AppHandle, ask: bool) -> Result<(), String> {
+    logged(format!("Nachfrage bei anderen Webseiten: {ask}"), settings::set_ask_other_sites(&app, ask))
 }
 
 /// VirusTotal-Suche für eine schon bekannte Prüfsumme öffnen (gesperrte Downloads).
@@ -939,6 +950,8 @@ pub fn run() {
             log_message,
             get_quarantine,
             resolve_quarantine,
+            get_ask_other_sites,
+            set_ask_other_sites,
             virustotal,
             virustotal_hash,
             open_log_folder,

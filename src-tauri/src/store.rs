@@ -89,7 +89,7 @@ pub fn latest_version_in_html(html: &str) -> Option<u64> {
         .max()
 }
 
-fn is_zip(path: &Path) -> bool {
+pub fn is_zip(path: &Path) -> bool {
     let mut buf = [0u8; 4];
     fs::File::open(path).and_then(|mut f| f.read_exact(&mut buf)).is_ok() && buf == *b"PK\x03\x04"
 }

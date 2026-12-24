@@ -18,6 +18,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 - Linux: Downloads im Mod-Browser, deren Link nicht auf .zip, .rar oder .7z endet, laufen jetzt durch die App und landen im Mod-Ordner. Vorher landeten sie stillschweigend im normalen Downloads-Ordner.
 
 ### Sicherheit
+- Kommt ein Download im Mod-Browser nicht von beamng.com, fragt die App vor dem Installieren nach. Mit „Nicht mehr nachfragen“ lässt sich das abschalten, in den Einstellungen wieder an. Die Warnung bei enthaltenen Programmen bleibt davon unberührt.
 - Die App wurde vor diesem Release auf Sicherheitslücken durchgesehen. Webseiten im Mod-Browser sind jetzt strenger von der App getrennt, und das Hauptfenster lädt keinen fremden Code (Content Security Policy).
 - Die Sicherheitsprüfung für Mods erkennt mehr getarnte Programme und Skripte. Dateien, die sich nicht prüfen lassen, werden gemeldet statt übergangen.
 - Backups und Dateinamen aus dem Netz werden strenger geprüft, gleichzeitige Downloads kommen sich nicht mehr in die Quere.
