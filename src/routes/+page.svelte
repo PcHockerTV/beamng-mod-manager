@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
     detectInstalls, listMods, inTauri, gameRunning, setModActive, deleteMod, findConflicts, pickFolder, inspectFolder,
@@ -12,7 +12,7 @@
     findProblems, getIgnored, setIgnored, type Problem,
     logMessage, openLogFolder, scanCleanup, runCleanup, type CleanupItem, type CleanupCategory,
     getQuarantine, resolveQuarantine, onQuarantineChanged, virusTotal, virusTotalHash, type Quarantined,
-    indexList, indexDetail, installResource, type IndexMod, type IndexPage, type IndexDetail, type IndexSort,
+    indexKeyStatus, setIndexKey, openIndexLink, type IndexKeyStatus, indexList, indexDetail, installResource, type IndexMod, type IndexPage, type IndexDetail, type IndexSort,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
   import { t, hasKey, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
@@ -240,7 +240,16 @@
     stopSelecting();
     if (idxOk && !idxPage && !idxLoading) loadIndex(1);
   }
+  let idxInfo = $state(false); // Hinweis noch einmal ansehen, die Zustimmung bleibt
+  let keyBlock = $state<HTMLElement | null>(null);
+  async function openKeySettings() {
+    showSettings = true;
+    await tick();
+    keyBlock?.scrollIntoView({ block: "center" });
+  }
   function acceptIndex() {
+    idxInfo = false;
+    if (idxOk && idxPage) return;
     idxOk = true;
     localStorage.setItem(INDEX_OK_KEY, "1");
     loadIndex(1);
@@ -285,6 +294,29 @@
 
   // ---- Einstellungen / Design ----
   let showSettings = $state(false);
+  let idxKey = $state<IndexKeyStatus | null>(null);
+  let idxKeyInput = $state("");
+  let idxKeyError = $state("");
+  let idxKeyBusy = $state(false);
+  $effect(() => {
+    if (!showSettings && !(tab === "index" && (!idxOk || idxInfo))) return;
+    idxKeyInput = "";
+    idxKeyError = "";
+    indexKeyStatus().then((s) => (idxKey = s)).catch(fail);
+  });
+  async function saveIndexKey(key: string | null) {
+    if (idxKeyBusy) return;
+    idxKeyBusy = true;
+    idxKeyError = "";
+    try {
+      idxKey = await setIndexKey(key);
+      idxKeyInput = "";
+    } catch (e) {
+      idxKeyError = String(e);
+    } finally {
+      idxKeyBusy = false;
+    }
+  }
   let vpTick = $state(0);
   let vpTimer: ReturnType<typeof setTimeout> | undefined;
   function onWinResize() {
@@ -925,7 +957,7 @@
         <h2>{t("idxTitle")}</h2>
         <p class="muted">{idxPage && !idxError ? t("idxCount", { n: idxPage.total.toLocaleString(lang()) }) : " "}</p>
       </div>
-      {#if idxOk}
+      {#if idxOk && !idxInfo}
         <form class="actions" onsubmit={(e) => (e.preventDefault(), loadIndex(1))}>
           <input class="search" placeholder={t("idxSearch")} bind:value={idxQuery} spellcheck="false" />
           <button class="ghost" disabled={idxLoading}>{t("idxGo")}</button>
@@ -1138,11 +1170,25 @@
         </div>
       {/if}
     {:else if tab === "index"}
-      {#if !idxOk}
+      {#if !idxOk || idxInfo}
         <div class="idx-intro">
+          <div class="idx-intro-text">
           <h3>{t("idxIntroTitle")}</h3>
           <p>{t("idxIntro", { host: INDEX_HOST })}</p>
-          <button class="primary" onclick={acceptIndex}>{t("idxIntroOk")}</button>
+          <div class="idx-author">
+            <span class="idx-avatar" aria-hidden="true">N</span>
+            <span class="idx-author-text"><b>Neon</b><span class="muted small">{t("idxAuthorSub")}</span></span>
+            <button class="ghost small-btn" onclick={() => openIndexLink("author").catch(fail)}>GitHub ↗</button>
+            <button class="ghost small-btn" onclick={() => openIndexLink("project").catch(fail)}>{t("idxAuthorProject")} ↗</button>
+          </div>
+          <h3>{t("idxIntroLimitTitle")}</h3>
+          <p>{t("idxIntroLimit")}{#if idxKey?.shared}{" "}{t("idxIntroShared")}{/if}</p>
+          <p>{t("idxIntroKey")}</p>
+          </div>
+          <div class="idx-intro-actions">
+            <button class="primary" onclick={acceptIndex}>{t("idxIntroOk")}</button>
+            <button class="ghost" onclick={openKeySettings}>{t("idxIntroKeyBtn")}</button>
+          </div>
         </div>
       {:else}
         <div class="list idx-list" class:stale={idxLoading} bind:this={idxList} use:listGlassAction={{ theme: theme(), mode: listGlass() }}>
@@ -1188,7 +1234,7 @@
           {/if}
         </div>
         <div class="idx-foot">
-          <span class="muted small">{t("idxNote")}</span>
+          <span class="muted small">{t("idxNote")} <button class="link" onclick={() => (idxInfo = true)}>{t("idxIntroShow")}</button></span>
           {#if idxPage && !idxError && idxPages > 1}
             <span class="idx-pager">
               <button class="ghost small-btn" disabled={idxLoading || idxPage.page <= 1} onclick={() => idxPage && loadIndex(idxPage.page - 1, idxSent.query)}>{t("idxPrev")}</button>
@@ -1621,6 +1667,26 @@
           </div>
         </div>
       {/if}
+      <div class="set-block" bind:this={keyBlock}>
+        <div class="set-label">
+          <span>{t("idxKey")}</span>
+          <span class="muted small">{t("idxKeySub")}{#if idxKey?.shared}{" "}{t("idxKeyShared")}{/if}</span>
+        </div>
+        {#if idxKey?.own}
+          <div class="key-row">
+            <span class="small" class:warn={idxKey.ownRejected}>{idxKey.ownRejected ? "⚠ " + t("idxKeyRejected", { k: idxKey.own }) : "✓ " + t("idxKeySet", { k: idxKey.own })}</span>
+            <button class="ghost small-btn" disabled={idxKeyBusy} onclick={() => saveIndexKey(null)}>{t("remove")}</button>
+          </div>
+        {/if}
+        {#if !idxKey?.own || idxKey.ownRejected}
+          <form class="key-row" onsubmit={(e) => (e.preventDefault(), saveIndexKey(idxKeyInput))}>
+            <input class="search url" type="password" autocomplete="off" spellcheck="false" placeholder={t("idxKeyPlaceholder")} aria-label={t("idxKey")} bind:value={idxKeyInput} />
+            <button class="ghost" disabled={idxKeyBusy || !idxKeyInput.trim()}>{idxKeyBusy ? t("idxKeyChecking") : t("idxKeySave")}</button>
+            <button type="button" class="ghost" onclick={() => openIndexLink("keys").catch(fail)}>{t("idxKeyGet")} ↗</button>
+          </form>
+        {/if}
+        {#if idxKeyError}<p class="warn small">{idxKeyError}</p>{/if}
+      </div>
       <div class="set-row">
         <div class="set-label">
           <span>{t("cleanup")}</span>
@@ -1832,8 +1898,16 @@
   .facts .file { font-family: ui-monospace, monospace; font-size: 0.8rem; }
 
   .store-btn.current { background: rgba(255, 255, 255, 0.16); border-color: var(--edge); }
-  .idx-intro { max-width: 560px; margin: 24px 6px; line-height: 1.5; }
+  .key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  .key-row .search { flex: 1; min-width: 160px; }
+  .idx-intro { max-width: 760px; margin: 12px 6px 0; line-height: 1.5; min-height: 0; display: flex; flex-direction: column; }
+  .idx-intro-text { overflow-y: auto; min-height: 0; }
   .idx-intro h3 { margin: 0; }
+  .idx-intro p { margin: 6px 0 14px; }
+  .idx-author { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; padding: 10px 14px; border-radius: 14px; background: rgba(124, 196, 255, 0.12); border: 1px solid rgba(124, 196, 255, 0.4); }
+  .idx-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-weight: 700; background: linear-gradient(135deg, #4f7cff, #2fd3a6); }
+  .idx-author-text { display: flex; flex-direction: column; flex: 1; min-width: 180px; line-height: 1.3; }
+  .idx-intro-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
   .idx-list { flex: 1; transition: opacity 0.2s; }
   .idx-list.stale { opacity: 0.5; }
   .idx-thumb { padding: 0; border: none; cursor: pointer; }

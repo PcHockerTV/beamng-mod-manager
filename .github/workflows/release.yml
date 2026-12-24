@@ -69,6 +69,8 @@ jobs:
       - uses: tauri-apps/tauri-action@v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Optional: gemeinsamer Schlüssel für die Mod-Index-API (siehe build.rs). Fehlt das Secret, geht es ohne.
+          BEAMNG_API_KEY: ${{ secrets.BEAMNG_API_KEY }}
         with:
           tagName: v__VERSION__
           releaseName: "BeamNG Mod Manager v__VERSION__"
