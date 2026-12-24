@@ -478,9 +478,10 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
 
     let nav_app = app.clone();
     let new_app = app.clone();
+    #[cfg(not(target_os = "linux"))]
     let dl_app = app.clone();
     let load_app = app.clone();
-    WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(start))
+    let builder = WebviewWindowBuilder::new(app, LABEL, WebviewUrl::External(start))
         .title(t("Mods finden – Downloads landen automatisch im Mod-Ordner", "Find mods – downloads go straight into the mods folder"))
         .inner_size(1200.0, 820.0)
         .initialization_script(toolbar_js())
@@ -536,68 +537,72 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
                 });
             }
             NewWindowResponse::Deny
-        })
-        .on_download(move |_webview, event| {
-            let state = dl_app.state::<AppState>();
-            match event {
-                DownloadEvent::Requested { url, destination } => {
-                    let mods_folders = target(&dl_app);
-                    if mods_folders.is_empty() {
-                        return false;
-                    }
-                    let Ok(dir) = tmp_dir(&dl_app) else { return false };
-                    let _ = std::fs::create_dir_all(&dir);
-                    let name = destination
-                        .file_name()
-                        .map(|f| f.to_string_lossy().into_owned())
-                        .filter(|n| !n.is_empty())
-                        .or_else(|| url.path_segments().and_then(|mut s| s.next_back().map(store::urlencoding_decode)))
-                        .unwrap_or_else(|| "download.zip".into());
-                    let real = dir.join(format!("{}-{name}", store::now()));
-                    // WebKitGTK (Linux) will eine file://-URI als Ziel, die anderen einen Pfad.
-                    *destination = if cfg!(target_os = "linux") {
-                        Url::from_file_path(&real).map(|u| PathBuf::from(u.to_string())).unwrap_or(real.clone())
-                    } else {
-                        real.clone()
-                    };
-                    let page = state.page.lock().unwrap().clone();
-                    let id = dl_start(&dl_app, name.clone(), None);
-                    state.pending.lock().unwrap().insert(real, Pending { id, url: url.clone(), page, name, mods_folders });
-                    notify(&dl_app, None, t("Lade herunter …", "Downloading …"));
-                    true
-                }
-                DownloadEvent::Finished { url, path, success } => {
-                    let pending = {
-                        let mut map = state.pending.lock().unwrap();
-                        let key = path
-                            .as_deref()
-                            .map(store::path_from_maybe_uri)
-                            .filter(|p| map.contains_key(p))
-                            .or_else(|| map.iter().find(|(_, p)| p.url == url).map(|(k, _)| k.clone()));
-                        key.and_then(|k| map.remove(&k).map(|p| (k, p)))
-                    };
-                    let Some((file, p)) = pending else { return true };
-                    let app = dl_app.clone();
-                    std::thread::spawn(move || {
-                        let res = if success && file.exists() {
-                            Ok((file, p.name.clone()))
-                        } else {
-                            // Rückfall: Die Seite wurde im Browser schon angezeigt, nur das Speichern
-                            // hat nicht geklappt (z.B. WebKit-Eigenheiten) -> einmal selbst laden.
-                            tmp_dir(&app)
-                                .and_then(|dir| store::http().and_then(|c| store::download_url(&c, &p.url, p.page.as_ref(), &dir)))
-                                .map_err(|e| format!("{} „{}“: {e}", t("Download fehlgeschlagen:", "Download failed:"), p.name))
-                        };
-                        finish(&app, p.id, res, &p.url, p.page, p.mods_folders, false);
-                    });
-                    true
-                }
-                _ => true,
-            }
-        })
-        .build()
-        .map_err(|e| e.to_string())?;
+        });
+    // Unter Linux gelten Download-Handler für alle Fenster zusammen, das macht webkit::catch_downloads.
+    #[cfg(not(target_os = "linux"))]
+    let builder = builder.on_download(move |_webview, event| handle_download(&dl_app, event));
+    builder.build().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// Fall 2: Download, den die Browser-Engine selbst macht. `false` bricht ihn ab.
+pub fn handle_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
+    let state = app.state::<AppState>();
+    match event {
+        DownloadEvent::Requested { url, destination } => {
+            let mods_folders = target(app);
+            if mods_folders.is_empty() {
+                return false;
+            }
+            let Ok(dir) = tmp_dir(app) else { return false };
+            let _ = std::fs::create_dir_all(&dir);
+            let name = destination
+                .file_name()
+                .map(|f| f.to_string_lossy().into_owned())
+                .filter(|n| !n.is_empty())
+                .or_else(|| url.path_segments().and_then(|mut s| s.next_back().map(store::urlencoding_decode)))
+                .unwrap_or_else(|| "download.zip".into());
+            let real = dir.join(format!("{}-{name}", store::now()));
+            // WebKitGTK (Linux) will eine file://-URI als Ziel, die anderen einen Pfad.
+            *destination = if cfg!(target_os = "linux") {
+                Url::from_file_path(&real).map(|u| PathBuf::from(u.to_string())).unwrap_or(real.clone())
+            } else {
+                real.clone()
+            };
+            let page = state.page.lock().unwrap().clone();
+            let id = dl_start(app, name.clone(), None);
+            state.pending.lock().unwrap().insert(real, Pending { id, url: url.clone(), page, name, mods_folders });
+            notify(app, None, t("Lade herunter …", "Downloading …"));
+            true
+        }
+        DownloadEvent::Finished { url, path, success } => {
+            let pending = {
+                let mut map = state.pending.lock().unwrap();
+                let key = path
+                    .as_deref()
+                    .map(store::path_from_maybe_uri)
+                    .filter(|p| map.contains_key(p))
+                    .or_else(|| map.iter().find(|(_, p)| p.url == url).map(|(k, _)| k.clone()));
+                key.and_then(|k| map.remove(&k).map(|p| (k, p)))
+            };
+            let Some((file, p)) = pending else { return true };
+            let app = app.clone();
+            std::thread::spawn(move || {
+                let res = if success && file.exists() {
+                    Ok((file, p.name.clone()))
+                } else {
+                    // Rückfall: Die Seite wurde im Browser schon angezeigt, nur das Speichern
+                    // hat nicht geklappt (z.B. WebKit-Eigenheiten) -> einmal selbst laden.
+                    tmp_dir(&app)
+                        .and_then(|dir| store::http().and_then(|c| store::download_url(&c, &p.url, p.page.as_ref(), &dir)))
+                        .map_err(|e| format!("{} „{}“: {e}", t("Download fehlgeschlagen:", "Download failed:"), p.name))
+                };
+                finish(&app, p.id, res, &p.url, p.page, p.mods_folders, false);
+            });
+            true
+        }
+        _ => true,
+    }
 }
 
 /// Gesperrten Download trotzdem installieren oder verwerfen.

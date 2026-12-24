@@ -16,7 +16,7 @@ mod profiles;
 mod security;
 mod store;
 mod thumbs;
-mod webproc;
+mod webkit;
 
 use serde::Serialize;
 use std::collections::HashMap;
@@ -847,13 +847,14 @@ pub fn run() {
     }));
     tauri::Builder::default()
         .plugin(log_plugin())
-        .setup(|_| {
+        .setup(|app| {
             log::info!(
                 "Start: BeamNG Mod Manager {} auf {} ({})",
                 env!("CARGO_PKG_VERSION"),
                 sysinfo::System::long_os_version().unwrap_or_default(),
                 std::env::consts::ARCH
             );
+            webkit::catch_downloads(app.handle());
             Ok(())
         })
         // Fenstergröße, -position und Maximiert-Zustand merken (Hauptfenster + Mod-Browser).
@@ -923,5 +924,5 @@ pub fn run() {
         ])
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten der Anwendung")
-        .run(|app, event| webproc::on_run_event(app, &event));
+        .run(|app, event| webkit::on_run_event(app, &event));
 }
