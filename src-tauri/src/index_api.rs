@@ -390,6 +390,7 @@ impl IndexApi {
                 }
             (hit.map(|(_, b)| b), g.own_key.clone().filter(|_| !g.own_rejected))
         };
+        let has_own = own.is_some();
         let mut ways = vec![];
         ways.extend(own.map(|k| (Access::Own, Some(k))));
         ways.push((Access::Anonymous, None));
@@ -429,7 +430,14 @@ impl IndexApi {
             };
             shortest = Some(shortest.map_or(wait, |s| s.min(wait)));
         }
-        stale.ok_or_else(|| wait_message(shortest.unwrap_or(WINDOW)))
+        stale.ok_or_else(|| {
+            let mut msg = wait_message(shortest.unwrap_or(WINDOW));
+            if !has_own {
+                msg.push(' ');
+                msg.push_str(t("Mit einem eigenen API-Schlüssel (Einstellungen) geht mehr.", "With your own API key (Settings) you get more."));
+            }
+            msg
+        })
     }
 
     pub fn list(&self, query: &str, category: Option<&str>, sort: Sort, page: usize) -> Result<IndexPage, String> {
@@ -614,7 +622,7 @@ mod tests {
         api.get_with(url.join("c").unwrap(), shared()).unwrap(); // anonym ist jetzt gesperrt
         assert_eq!(*seen.lock().unwrap(), ["-", "-", "shared-key", "shared-key"]);
         // ohne gemeinsamen Schlüssel bleibt nur Warten
-        assert!(api.get_with(url.join("d").unwrap(), None).is_err());
+        assert!(api.get_with(url.join("d").unwrap(), None).unwrap_err().contains("API"));
         assert_eq!(seen.lock().unwrap().len(), 4);
 
         // eigener Schlüssel zuerst

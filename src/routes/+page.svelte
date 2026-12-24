@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
   import {
     detectInstalls, listMods, inTauri, gameRunning, setModActive, deleteMod, findConflicts, pickFolder, inspectFolder,
@@ -240,7 +240,16 @@
     stopSelecting();
     if (idxOk && !idxPage && !idxLoading) loadIndex(1);
   }
+  let idxInfo = $state(false); // Hinweis noch einmal ansehen, die Zustimmung bleibt
+  let keyBlock = $state<HTMLElement | null>(null);
+  async function openKeySettings() {
+    showSettings = true;
+    await tick();
+    keyBlock?.scrollIntoView({ block: "center" });
+  }
   function acceptIndex() {
+    idxInfo = false;
+    if (idxOk && idxPage) return;
     idxOk = true;
     localStorage.setItem(INDEX_OK_KEY, "1");
     loadIndex(1);
@@ -290,7 +299,7 @@
   let idxKeyError = $state("");
   let idxKeyBusy = $state(false);
   $effect(() => {
-    if (!showSettings) return;
+    if (!showSettings && !(tab === "index" && (!idxOk || idxInfo))) return;
     idxKeyInput = "";
     idxKeyError = "";
     indexKeyStatus().then((s) => (idxKey = s)).catch(fail);
@@ -948,7 +957,7 @@
         <h2>{t("idxTitle")}</h2>
         <p class="muted">{idxPage && !idxError ? t("idxCount", { n: idxPage.total.toLocaleString(lang()) }) : " "}</p>
       </div>
-      {#if idxOk}
+      {#if idxOk && !idxInfo}
         <form class="actions" onsubmit={(e) => (e.preventDefault(), loadIndex(1))}>
           <input class="search" placeholder={t("idxSearch")} bind:value={idxQuery} spellcheck="false" />
           <button class="ghost" disabled={idxLoading}>{t("idxGo")}</button>
@@ -1161,11 +1170,17 @@
         </div>
       {/if}
     {:else if tab === "index"}
-      {#if !idxOk}
+      {#if !idxOk || idxInfo}
         <div class="idx-intro">
           <h3>{t("idxIntroTitle")}</h3>
           <p>{t("idxIntro", { host: INDEX_HOST })}</p>
-          <button class="primary" onclick={acceptIndex}>{t("idxIntroOk")}</button>
+          <h3>{t("idxIntroLimitTitle")}</h3>
+          <p>{t("idxIntroLimit")}{#if idxKey?.shared}{" "}{t("idxIntroShared")}{/if}</p>
+          <p>{t("idxIntroKey")}</p>
+          <div class="idx-intro-actions">
+            <button class="primary" onclick={acceptIndex}>{t("idxIntroOk")}</button>
+            <button class="ghost" onclick={openKeySettings}>{t("idxIntroKeyBtn")}</button>
+          </div>
         </div>
       {:else}
         <div class="list idx-list" class:stale={idxLoading} bind:this={idxList} use:listGlassAction={{ theme: theme(), mode: listGlass() }}>
@@ -1211,7 +1226,7 @@
           {/if}
         </div>
         <div class="idx-foot">
-          <span class="muted small">{t("idxNote")}</span>
+          <span class="muted small">{t("idxNote")} <button class="link" onclick={() => (idxInfo = true)}>{t("idxIntroShow")}</button></span>
           {#if idxPage && !idxError && idxPages > 1}
             <span class="idx-pager">
               <button class="ghost small-btn" disabled={idxLoading || idxPage.page <= 1} onclick={() => idxPage && loadIndex(idxPage.page - 1, idxSent.query)}>{t("idxPrev")}</button>
@@ -1644,7 +1659,7 @@
           </div>
         </div>
       {/if}
-      <div class="set-block">
+      <div class="set-block" bind:this={keyBlock}>
         <div class="set-label">
           <span>{t("idxKey")}</span>
           <span class="muted small">{t("idxKeySub")}{#if idxKey?.shared}{" "}{t("idxKeyShared")}{/if}</span>
@@ -1877,8 +1892,10 @@
   .store-btn.current { background: rgba(255, 255, 255, 0.16); border-color: var(--edge); }
   .key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
   .key-row .search { flex: 1; min-width: 160px; }
-  .idx-intro { max-width: 560px; margin: 24px 6px; line-height: 1.5; }
+  .idx-intro { max-width: 620px; margin: 12px 6px; line-height: 1.5; overflow-y: auto; }
   .idx-intro h3 { margin: 0; }
+  .idx-intro p { margin: 6px 0 14px; }
+  .idx-intro-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 4px; }
   .idx-list { flex: 1; transition: opacity 0.2s; }
   .idx-list.stale { opacity: 0.5; }
   .idx-thumb { padding: 0; border: none; cursor: pointer; }
