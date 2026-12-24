@@ -14,6 +14,7 @@ Format angelehnt an [Keep a Changelog](https://keepachangelog.com/de/1.1.0/).
 
 ### Behoben
 - Linux mit Nvidia: Beim Schließen des Mod-Browsers oder der App sollte das System keinen Absturz von „WebKitWebProcess“ mehr melden. Der Absturz passierte im Grafiktreiber, während der Seitenprozess aufräumte. Die App beendet diesen Prozess jetzt direkt.
+- Linux: Downloads im Mod-Browser, deren Link nicht auf .zip, .rar oder .7z endet, laufen jetzt durch die App und landen im Mod-Ordner. Vorher landeten sie stillschweigend im normalen Downloads-Ordner.
 
 ## [0.6.1] – 2026-12-18
 
