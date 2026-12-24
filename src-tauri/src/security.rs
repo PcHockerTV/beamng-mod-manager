@@ -14,13 +14,16 @@ use std::path::Path;
 const EXEC_EXT: &[&str] = &[
     "exe", "dll", "sys", "drv", "ocx", "cpl", "scr", "com", "pif", "msi", "msp", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "jse", "wsf", "wsh",
     "hta", "reg", "lnk", "jar", "apk", "sh", "bash", "run", "appimage", "so", "dylib", "elf", "application",
+    "desktop", "msc", "chm", "scf", "sct", "psd1", "appx", "appxbundle", "msix", "msixbundle", "gadget",
 ];
 
 const MAX_TOTAL: u64 = 64 * 1024 * 1024 * 1024;
 const MAX_RATIO: u64 = 500;
 
 fn ext_of(name: &str) -> String {
-    let file = name.rsplit('/').next().unwrap_or(name);
+    let file = name.rsplit(['/', '\\']).next().unwrap_or(name);
+    // Windows ignoriert Punkte und Leerzeichen am Ende des Dateinamens
+    let file = file.trim_end_matches(|c: char| c == '.' || c.is_whitespace() || c.is_control());
     file.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default()
 }
 
@@ -28,9 +31,16 @@ pub fn is_exec_name(name: &str) -> bool {
     EXEC_EXT.contains(&ext_of(name).as_str())
 }
 
-/// Windows-Programm (MZ) oder Linux-Programm (ELF), egal wie die Datei heißt
+/// Windows-Programm (MZ), Linux-Programm (ELF) oder Skript mit Startzeile (#!/), egal wie die Datei heißt
 fn is_exec_magic(head: &[u8]) -> bool {
-    head.starts_with(b"MZ") || head.starts_with(b"\x7fELF")
+    head.starts_with(b"MZ") || head.starts_with(b"\x7fELF") || head.starts_with(b"#!/")
+}
+
+/// Die ersten vier Bytes. Ein einzelnes `read` darf weniger liefern, deshalb bis zum Ende lesen.
+fn head_of(r: impl Read) -> std::io::Result<Vec<u8>> {
+    let mut head = Vec::with_capacity(4);
+    r.take(4).read_to_end(&mut head)?;
+    Ok(head)
 }
 
 /// Sucht in einem entpackten Mod-Ordner nach Programmen (Name oder Inhalt), Pfade relativ zum Ordner
@@ -46,9 +56,8 @@ pub fn scan_dir(root: &Path) -> Vec<String> {
             }
             let Ok(rel) = p.strip_prefix(base) else { continue };
             let rel = rel.to_string_lossy().replace('\\', "/");
-            let mut head = [0u8; 4];
-            let n = fs::File::open(&p).and_then(|mut f| f.read(&mut head)).unwrap_or(0);
-            if is_exec_name(&rel) || is_exec_magic(&head[..n]) {
+            let head = fs::File::open(&p).and_then(head_of).unwrap_or_default();
+            if is_exec_name(&rel) || is_exec_magic(&head) {
                 out.push(rel);
             }
         }
@@ -66,8 +75,17 @@ pub fn unsafe_path(name: &str) -> bool {
 /// Ergebnis der Prüfung einer Zip-Datei
 #[derive(Debug, Default, PartialEq)]
 pub struct ZipScan {
-    /// Programme/Skripte fürs Betriebssystem (Name oder Inhalt)
+    /// Programme/Skripte fürs Betriebssystem (Name oder Inhalt) und Dateien, die sich nicht prüfen lassen
     pub executables: Vec<String>,
+}
+
+/// Entpackt absurd groß im Verhältnis zur gepackten Größe?
+pub fn is_zip_bomb(total: u64, packed: u64) -> bool {
+    total > MAX_TOTAL || (total > 1024 * 1024 * 1024 && total / packed.max(1) > MAX_RATIO)
+}
+
+pub fn zip_bomb_message() -> String {
+    t("Abgelehnt: Die Zip würde entpackt absurd groß (Zip-Bombe?).", "Rejected: the zip would be absurdly large when unpacked (zip bomb?).").into()
 }
 
 /// Prüft eine Zip vor dem Installieren. `Err` = auf keinen Fall installieren (kaputt, Pfad-Trick, Zip-Bombe).
@@ -78,26 +96,33 @@ pub fn scan_zip(path: &Path) -> Result<ZipScan, String> {
     let mut scan = ZipScan::default();
     let mut total: u64 = 0;
     for i in 0..zip.len() {
-        let Ok(mut entry) = zip.by_index(i) else { continue };
-        let name = entry.name().map(|n| n.to_string()).unwrap_or_default();
+        // Name und Größe stehen im Verzeichnis der Zip und sind auch lesbar, wenn der Inhalt es nicht ist
+        let (name, size, is_dir) = match zip.by_index_raw(i) {
+            Ok(e) => (e.name().map(|n| n.to_string()).unwrap_or_else(|_| String::from_utf8_lossy(e.name_raw()).into_owned()), e.size(), e.is_dir()),
+            Err(_) => return Err(t("Die Datei ist keine gültige Zip.", "The file is not a valid zip.").into()),
+        };
         if unsafe_path(&name) {
             return Err(format!(
                 "{} ({name})",
                 t("Abgelehnt: Die Zip enthält Pfade, die aus dem Mod-Ordner ausbrechen würden.", "Rejected: the zip contains paths that would escape the mods folder.")
             ));
         }
-        total = total.saturating_add(entry.size());
-        if entry.is_dir() {
+        total = total.saturating_add(size);
+        if is_dir {
             continue;
         }
-        let mut head = [0u8; 4];
-        let n = entry.read(&mut head).unwrap_or(0);
-        if is_exec_name(&name) || is_exec_magic(&head[..n]) {
+        if is_exec_name(&name) {
             scan.executables.push(name);
+            continue;
+        }
+        match zip.by_index(i).map_err(std::io::Error::other).and_then(head_of) {
+            Ok(head) if is_exec_magic(&head) => scan.executables.push(name),
+            Ok(_) => {}
+            Err(_) => scan.executables.push(format!("{name} ({})", t("nicht prüfbar", "cannot be checked"))),
         }
     }
-    if total > MAX_TOTAL || (total > 1024 * 1024 * 1024 && total / packed.max(1) > MAX_RATIO) {
-        return Err(t("Abgelehnt: Die Zip würde entpackt absurd groß (Zip-Bombe?).", "Rejected: the zip would be absurdly large when unpacked (zip bomb?).").into());
+    if is_zip_bomb(total, packed) {
+        return Err(zip_bomb_message());
     }
     Ok(scan)
 }
@@ -199,6 +224,44 @@ mod tests {
             ("art/real.png", b"\x89PNG"),
         ]);
         assert_eq!(scan_zip(&z).unwrap().executables, vec!["tools/setup.EXE", "art/fake.png"]);
+    }
+
+    #[test]
+    fn names_and_contents_cannot_hide_programs() {
+        assert!(is_exec_name("a/setup.exe.") && is_exec_name("a/setup.exe ") && is_exec_name("a\\setup.exe") && is_exec_name("x.desktop"));
+        assert!(!is_exec_name("vehicles/a/exe") && !is_exec_name("ui/app.js"));
+        // Liefert jedes read nur ein Byte, muss der Kopf trotzdem vollständig sein
+        struct Slow<'a>(&'a [u8]);
+        impl Read for Slow<'_> {
+            fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+                let n = self.0.len().min(buf.len()).min(1);
+                buf[..n].copy_from_slice(&self.0[..n]);
+                self.0 = &self.0[n..];
+                Ok(n)
+            }
+        }
+        assert!(is_exec_magic(&head_of(Slow(b"MZ\x90\x00rest")).unwrap()));
+        assert!(is_exec_magic(b"#!/b") && !is_exec_magic(b"#ver"));
+    }
+
+    #[test]
+    fn unreadable_entries_are_reported() {
+        let t = tempfile::tempdir().unwrap();
+        let z = t.path().join("m.zip");
+        make_zip(&z, &[("a.exe", b"12345678"), ("b.png", b"12345678")]);
+        // Kompressionsverfahren in beiden Kopfeinträgen auf ein unbekanntes setzen
+        let mut b = fs::read(&z).unwrap();
+        for i in 0..b.len() - 4 {
+            match &b[i..i + 4] {
+                b"PK\x03\x04" => b[i + 8] = 97,
+                b"PK\x01\x02" => b[i + 10] = 97,
+                _ => {}
+            }
+        }
+        fs::write(&z, b).unwrap();
+        let ex = scan_zip(&z).unwrap().executables;
+        assert_eq!(ex.len(), 2, "{ex:?}");
+        assert!(ex[0] == "a.exe" && ex[1].starts_with("b.png ("), "{ex:?}");
     }
 
     #[test]
