@@ -89,7 +89,7 @@ pub fn latest_version_in_html(html: &str) -> Option<u64> {
         .max()
 }
 
-fn is_zip(path: &Path) -> bool {
+pub fn is_zip(path: &Path) -> bool {
     let mut buf = [0u8; 4];
     fs::File::open(path).and_then(|mut f| f.read_exact(&mut buf)).is_ok() && buf == *b"PK\x03\x04"
 }
@@ -115,9 +115,49 @@ fn inner_zips(path: &Path) -> Option<Vec<String>> {
     (!names.is_empty()).then_some(names)
 }
 
-fn safe_file_name(name: &str) -> String {
+/// Aus einem fremden Namen (Server, Zip, URL) einen harmlosen Dateinamen ohne Pfad machen.
+pub fn safe_file_name(name: &str) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
-    base.chars().map(|c| if c.is_control() || ":*?\"<>|".contains(c) { '_' } else { c }).collect()
+    // Steuerzeichen für die Schreibrichtung können eine andere Endung vortäuschen
+    let bidi = |c: char| matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+    let s: String = base.chars().map(|c| if c.is_control() || bidi(c) || ":*?\"<>|".contains(c) { '_' } else { c }).collect();
+    let s = s.trim().trim_end_matches(['.', ' ']);
+    // Gerätenamen, die Windows auch mit Endung nicht als Datei behandelt
+    let stem = s.split('.').next().unwrap_or("").to_lowercase();
+    let device = matches!(stem.as_str(), "con" | "prn" | "aux" | "nul")
+        || (stem.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && stem.ends_with(|c: char| c.is_ascii_digit()));
+    match s {
+        "" => "mod".into(),
+        s if device => format!("_{s}"),
+        s => s.into(),
+    }
+}
+
+/// Ist das ein einfacher Dateiname, also kein Pfad?
+pub fn is_plain_name(name: &str) -> bool {
+    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', ':', '\0'])
+}
+
+/// Eindeutiger Name für eine Zwischendatei, damit sich gleichzeitige Downloads nicht überschreiben.
+pub fn unique_prefix() -> String {
+    static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    format!("{}-{}-{}", now(), std::process::id(), NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+}
+
+/// Referer wie im Browser: auf derselben Seite die volle Adresse, sonst nur die Startseite, von https nach http gar nichts.
+fn referer_for(page: &Url, target: &Url) -> Option<String> {
+    if !matches!(page.scheme(), "http" | "https") || (page.scheme() == "https" && target.scheme() == "http") {
+        return None;
+    }
+    let mut r = page.clone();
+    let _ = r.set_username("");
+    let _ = r.set_password(None);
+    r.set_fragment(None);
+    if page.origin() != target.origin() {
+        r.set_path("/");
+        r.set_query(None);
+    }
+    Some(r.into())
 }
 
 /// Ersetzt eine vorhandene Datei: alte Version wandert in den Papierkorb.
@@ -305,7 +345,7 @@ pub fn download_beamng(
         .filter(|n| !n.is_empty())
         .unwrap_or_else(|| format!("{resource_id}.zip"));
     fs::create_dir_all(tmp_dir).map_err(|e| e.to_string())?;
-    let tmp = tmp_dir.join(format!("{resource_id}-{version_id}.download"));
+    let tmp = tmp_dir.join(format!("{}-{resource_id}.download", unique_prefix()));
     let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
     resp.copy_to(&mut f).map_err(|e| format!("{}: {e}", t("Download abgebrochen", "Download aborted")))?;
     Ok((tmp, urlencoding_decode(&name)))
@@ -345,8 +385,8 @@ pub fn filename_from_disposition(h: &str) -> Option<String> {
 /// Lädt eine beliebige URL herunter. Liefert Datei und Dateinamen.
 pub fn download_url(client: &reqwest::blocking::Client, url: &Url, referer: Option<&Url>, tmp_dir: &Path) -> Result<(PathBuf, String), String> {
     let mut req = client.get(url.as_str());
-    if let Some(r) = referer {
-        req = req.header(reqwest::header::REFERER, r.as_str());
+    if let Some(r) = referer.and_then(|r| referer_for(r, url)) {
+        req = req.header(reqwest::header::REFERER, r);
     }
     let mut resp = req.send().and_then(|r| r.error_for_status()).map_err(|e| format!("{}: {e}", t("Download fehlgeschlagen", "Download failed")))?;
     let name = resp
@@ -357,7 +397,7 @@ pub fn download_url(client: &reqwest::blocking::Client, url: &Url, referer: Opti
         .or_else(|| resp.url().path_segments().and_then(|mut s| s.next_back().map(urlencoding_decode)).filter(|n| !n.is_empty()))
         .unwrap_or_else(|| "download.zip".into());
     fs::create_dir_all(tmp_dir).map_err(|e| e.to_string())?;
-    let tmp = tmp_dir.join(format!("{}-{}.download", now(), std::process::id()));
+    let tmp = tmp_dir.join(format!("{}.download", unique_prefix()));
     let mut f = fs::File::create(&tmp).map_err(|e| e.to_string())?;
     resp.copy_to(&mut f).map_err(|e| format!("{}: {e}", t("Download abgebrochen", "Download aborted")))?;
     Ok((tmp, name))
@@ -554,6 +594,21 @@ mod tests {
     fn sanitizes_names() {
         assert_eq!(safe_file_name("../../etc/passwd"), "passwd");
         assert_eq!(safe_file_name("a:b?.zip"), "a_b_.zip");
+        assert_eq!(safe_file_name("..\\..\\x.zip. "), "x.zip");
+        assert_eq!(safe_file_name("a/.."), "mod");
+        assert_eq!(safe_file_name("mod\u{202e}piz.exe"), "mod_piz.exe");
+        assert_eq!((safe_file_name("CON.zip"), safe_file_name("com1.zip"), safe_file_name("comet.zip")), ("_CON.zip".into(), "_com1.zip".into(), "comet.zip".into()));
+        assert!(is_plain_name("Mein Mod.zip") && !is_plain_name("../x") && !is_plain_name("..") && !is_plain_name("C:\\x") && !is_plain_name("/x"));
+        assert_ne!(unique_prefix(), unique_prefix());
+    }
+
+    #[test]
+    fn referer_does_not_leak_the_page() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        let page = u("https://a.example/mods/x?token=1#y");
+        assert_eq!(referer_for(&page, &u("https://a.example/f.zip")).as_deref(), Some("https://a.example/mods/x?token=1"));
+        assert_eq!(referer_for(&page, &u("https://cdn.example/f.zip")).as_deref(), Some("https://a.example/"));
+        assert_eq!(referer_for(&page, &u("http://a.example/f.zip")), None);
     }
 
     #[test]

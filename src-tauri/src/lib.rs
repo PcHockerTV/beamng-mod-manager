@@ -14,6 +14,7 @@ mod manage;
 mod mods;
 mod profiles;
 mod security;
+mod settings;
 mod store;
 mod thumbs;
 mod webkit;
@@ -45,7 +46,7 @@ pub(crate) struct AppState {
     pub downloads: Mutex<Vec<browser::DownloadEntry>>,
     /// Profile und Ignorier-Liste nur nacheinander anfassen
     pub profile_lock: Mutex<()>,
-    /// Gesperrte Downloads (enthalten Programme), warten auf Entscheidung
+    /// Zurückgehaltene Downloads (andere Webseite oder Programme darin), warten auf Entscheidung
     pub quarantine: Mutex<Vec<browser::Quarantined>>,
     /// Mod-Übersicht in der App (Zwischenspeicher + Anfragezähler)
     pub index: index_api::IndexApi,
@@ -136,6 +137,10 @@ fn set_alias(app: tauri::AppHandle, mods_folder: String, file_name: String, alia
 #[tauri::command]
 async fn open_folder(path: String) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // Dateien würde das System mit ihrem Standardprogramm öffnen oder ausführen
+        if !Path::new(&path).is_dir() {
+            return Err(i18n::t("Ordner existiert nicht.", "Folder does not exist.").to_string());
+        }
         launch::open_path(Path::new(&path)).map_err(|e| format!("{}: {e}", i18n::t("Ordner ließ sich nicht öffnen", "Could not open folder")))
     })
     .await
@@ -259,9 +264,9 @@ fn get_meta(app: tauri::AppHandle, mods_folder: String) -> Result<HashMap<String
 
 /// Eine Zip-Datei von der Platte installieren (z.B. wenn der Browser-Download nicht klappt).
 #[tauri::command]
-fn install_from_file(mods_folders: Vec<String>, path: String, force: Option<bool>) -> Result<InstallResult, String> {
+fn install_from_file(app: tauri::AppHandle, mods_folders: Vec<String>, path: String, force: Option<bool>) -> Result<InstallResult, String> {
     let what = format!("Zip installieren {path} -> {} (trotz Warnung: {})", mods_folders.join(", "), force.unwrap_or(false));
-    logged(what, install_from_file_inner(mods_folders, path, force.unwrap_or(false)))
+    logged(what, install_from_file_inner(&tmp_dir(&app)?, mods_folders, path, force.unwrap_or(false)))
 }
 
 #[derive(Serialize)]
@@ -272,13 +277,14 @@ struct InstallResult {
     blocked: Vec<String>,
 }
 
-fn install_from_file_inner(mods_folders: Vec<String>, path: String, force: bool) -> Result<InstallResult, String> {
+fn install_from_file_inner(tmp_dir: &Path, mods_folders: Vec<String>, path: String, force: bool) -> Result<InstallResult, String> {
     let src = PathBuf::from(&path);
     let name = src.file_name().map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
     let folders: Vec<PathBuf> = mods_folders.into_iter().map(PathBuf::from).collect();
     let first = folders.first().ok_or(i18n::t("Kein Ziel gewählt.", "No target selected."))?;
     // Kopie, damit die Originaldatei des Nutzers liegen bleibt
-    let tmp = std::env::temp_dir().join(format!("bmm-{}-{name}", store::now()));
+    std::fs::create_dir_all(tmp_dir).map_err(|e| e.to_string())?;
+    let tmp = tmp_dir.join(format!("{}.import", store::unique_prefix()));
     std::fs::copy(&src, &tmp).map_err(|e| format!("{}: {e}", i18n::t("Datei nicht lesbar", "File not readable")))?;
     if let Ok(h) = security::sha256_file(&tmp) {
         log::info!("{name}: SHA-256 {h}");
@@ -306,10 +312,20 @@ fn get_quarantine(app: tauri::AppHandle) -> Vec<browser::Quarantined> {
 }
 
 #[tauri::command]
-async fn resolve_quarantine(app: tauri::AppHandle, id: u64, install: bool) -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(move || browser::resolve_quarantine(&app, id, install))
+async fn resolve_quarantine(app: tauri::AppHandle, id: u64, install: bool, remember: Option<bool>) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || browser::resolve_quarantine(&app, id, install, remember.unwrap_or(false)))
         .await
         .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+fn get_ask_other_sites(app: tauri::AppHandle) -> bool {
+    settings::load(&app).ask_other_sites
+}
+
+#[tauri::command]
+fn set_ask_other_sites(app: tauri::AppHandle, ask: bool) -> Result<(), String> {
+    logged(format!("Nachfrage bei anderen Webseiten: {ask}"), settings::set_ask_other_sites(&app, ask))
 }
 
 /// VirusTotal-Suche für eine schon bekannte Prüfsumme öffnen (gesperrte Downloads).
@@ -673,7 +689,7 @@ async fn check_updates(app: tauri::AppHandle, mods_folder: String) -> Result<Vec
         let mut out = vec![];
         for (file_name, m) in metas {
             let Some(rid) = m.resource_id else { continue };
-            if !PathBuf::from(&mods_folder).join(&file_name).exists() {
+            if !store::is_plain_name(&file_name) || !PathBuf::from(&mods_folder).join(&file_name).exists() {
                 continue;
             }
             if let Some(latest) = store::fetch_latest_version(&client, rid)?
@@ -695,6 +711,9 @@ async fn update_mod(app: tauri::AppHandle, mods_folder: String, file_name: Strin
 }
 
 async fn update_mod_inner(app: tauri::AppHandle, mods_folder: String, file_name: String) -> Result<Vec<String>, String> {
+    if !store::is_plain_name(&file_name) {
+        return Err(i18n::t("Ungültiger Pfad", "Invalid path").into());
+    }
     let f = meta_file(&app)?;
     let meta = store::load_meta(&f)
         .get(&mods_folder)
@@ -815,6 +834,19 @@ async fn open_log_folder(app: tauri::AppHandle) -> Result<(), String> {
     .map_err(|e| e.to_string())?
 }
 
+/// Befehle der App sind nur für das Hauptfenster da, nie für das Browserfenster mit fremden Webseiten.
+fn main_window_only(handler: impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static) -> impl Fn(tauri::ipc::Invoke) -> bool + Send + Sync + 'static {
+    move |invoke| {
+        let label = invoke.message.webview_ref().label();
+        if label != "main" {
+            log::warn!("Befehl {} aus Fenster „{label}“ abgelehnt", invoke.message.command());
+            invoke.resolver.reject("not allowed");
+            return true;
+        }
+        handler(invoke)
+    }
+}
+
 fn log_plugin() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     use tauri_plugin_log::{RotationStrategy, Target, TargetKind, TimezoneStrategy};
     tauri_plugin_log::Builder::new()
@@ -893,7 +925,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState::default())
-        .invoke_handler(tauri::generate_handler![
+        .invoke_handler(main_window_only(tauri::generate_handler![
             detect_installs,
             inspect_folder,
             list_mods,
@@ -918,6 +950,8 @@ pub fn run() {
             log_message,
             get_quarantine,
             resolve_quarantine,
+            get_ask_other_sites,
+            set_ask_other_sites,
             virustotal,
             virustotal_hash,
             open_log_folder,
@@ -945,7 +979,7 @@ pub fn run() {
             update_mod,
             scan_cleanup,
             run_cleanup
-        ])
+        ]))
         .build(tauri::generate_context!())
         .expect("Fehler beim Starten der Anwendung")
         .run(|app, event| webkit::on_run_event(app, &event));

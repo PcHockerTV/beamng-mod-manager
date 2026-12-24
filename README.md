@@ -165,6 +165,8 @@ Everything comes from the mod files themselves, the app makes no network request
 **This is not a virus scanner.** The app only looks for obvious warning signs, "nothing found" does not mean "safe".
 Download mods only from their creators' own pages.
 
+- **Other websites:** when a download in the mod browser does not come from beamng.com, the app asks before installing it.
+  "Don't ask again" or the settings turn this off.
 - **Before installing:** mods containing programs or scripts for the operating system (.exe, .dll, .bat, .ps1, .sh …,
   also when disguised by file type) are not installed automatically. You get a warning and decide: "Install anyway" or "Discard".
   Zips with paths that would escape the mods folder, and zip bombs, are always rejected.

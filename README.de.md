@@ -166,6 +166,8 @@ Alles kommt aus den Mod-Dateien selbst, die App fragt dafür nichts im Netz ab.
 **Das ist kein Virenscanner.** Die App sucht nur nach offensichtlichen Warnzeichen, „nichts gefunden“ heißt nicht „sicher“.
 Mods am besten nur von der Seite ihrer Ersteller laden.
 
+- **Andere Webseiten:** Kommt ein Download im Mod-Browser nicht von beamng.com, fragt die App vor dem Installieren nach.
+  Mit „Nicht mehr nachfragen“ oder in den Einstellungen lässt sich das abschalten.
 - **Vor dem Installieren:** Mods mit Programmen oder Skripten fürs Betriebssystem (.exe, .dll, .bat, .ps1, .sh …, auch
   getarnt als andere Dateiart) werden nicht automatisch installiert. Es kommt eine Warnung, du entscheidest: „Trotzdem
   installieren“ oder „Verwerfen“. Zips mit Pfaden, die aus dem Mod-Ordner ausbrechen würden, und Zip-Bomben werden immer abgelehnt.

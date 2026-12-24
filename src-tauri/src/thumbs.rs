@@ -70,9 +70,9 @@ fn best_in_zip(path: &Path) -> Option<(Vec<u8>, String)> {
         }
     }
     let (_, idx, name) = best?;
-    let mut e = zip.by_index(idx).ok()?;
+    let e = zip.by_index(idx).ok()?;
     let mut buf = Vec::with_capacity(e.size() as usize);
-    e.read_to_end(&mut buf).ok()?;
+    e.take(MAX_BYTES).read_to_end(&mut buf).ok()?;
     Some((buf, name))
 }
 

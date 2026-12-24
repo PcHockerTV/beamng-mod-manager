@@ -7,7 +7,7 @@
 //! 3. Links, die einen neuen Tab öffnen wollen -> im selben Fenster öffnen (sonst passiert nichts).
 
 use crate::i18n::t;
-use crate::{bookmarks, record_meta, store, tmp_dir, AppState, StoreEvent};
+use crate::{bookmarks, record_meta, settings, store, tmp_dir, AppState, StoreEvent};
 use serde::Serialize;
 use std::path::PathBuf;
 use tauri::webview::{DownloadEvent, NewWindowResponse, PageLoadEvent};
@@ -15,11 +15,34 @@ use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
 use url::Url;
 
 pub const LABEL: &str = "store";
-const CLOSE_URL: &str = "https://bmm.invalid/close";
+/// Gleichzeitige Downloads aus dem Browserfenster. Mehr startet niemand von Hand, eine Webseite per Skript schon.
+const MAX_RUNNING: usize = 8;
 pub const BEAMNG_START: &str = "https://www.beamng.com/resources/";
-const BOOKMARK_ADD_URL: &str = "https://bmm.invalid/bookmark/add";
-const BOOKMARK_REMOVE_URL: &str = "https://bmm.invalid/bookmark/remove";
-const DOWNLOADS_CLEAR_URL: &str = "https://bmm.invalid/downloads/clear";
+
+/// Knöpfe der Leiste melden sich über eine Navigation auf `https://bmm.invalid/<Zufallswert>/<Aktion>`.
+/// Der Zufallswert gilt bis zum Beenden der App und verhindert, dass Webseiten die Knöpfe selbst auslösen.
+fn action_base() -> &'static str {
+    use std::hash::{BuildHasher, RandomState};
+    static BASE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    BASE.get_or_init(|| {
+        let r = || RandomState::new().hash_one(store::unique_prefix());
+        format!("https://bmm.invalid/{:016x}{:016x}/", r(), r())
+    })
+}
+
+/// Aktion der Leiste aus einer Navigation. `Some(None)`: unsere Adresse, aber ohne gültigen Zufallswert.
+fn action_of(url: &Url) -> Option<Option<&str>> {
+    (url.host_str() == Some("bmm.invalid")).then(|| url.as_str().strip_prefix(action_base()).map(|r| r.split(['?', '#']).next().unwrap_or(r)))
+}
+
+/// Webseiten bleiben im Web: keine App-eigenen Adressen (tauri://, asset://, http://tauri.localhost …), keine lokalen Dateien.
+fn may_visit(url: &Url) -> bool {
+    match url.scheme() {
+        "http" | "https" => !url.host_str().is_some_and(|h| h.trim_end_matches('.').ends_with(".localhost")),
+        "about" | "blob" | "data" => true,
+        _ => false,
+    }
+}
 
 /// Laufender Download über das Download-Ereignis der WebView
 pub struct Pending {
@@ -36,16 +59,28 @@ pub enum DlStatus {
     Running,
     Ok,
     Error,
-    /// Wartet auf Entscheidung: enthält Programme fürs Betriebssystem
+    /// Wartet auf Entscheidung: kommt von einer anderen Webseite oder enthält Programme fürs Betriebssystem
     Blocked,
 }
 
-/// Gesperrter Download, der auf "Trotzdem installieren" oder "Verwerfen" wartet.
+/// Was der Nutzer für einen Download schon bestätigt hat.
+#[derive(Debug, Clone, Copy, PartialEq, PartialOrd)]
+pub enum Approved {
+    Nothing,
+    /// Die Herkunft. Enthaltene Programme werden trotzdem noch gemeldet.
+    Source,
+    /// Auch die enthaltenen Programme
+    Programs,
+}
+
+/// Zurückgehaltener Download, der auf "Installieren" oder "Verwerfen" wartet.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Quarantined {
     pub id: u64,
     pub name: String,
+    /// Gesetzt, wenn nur nach der Herkunft gefragt wird: der Server, von dem die Datei kommt
+    pub source: Option<String>,
     pub executables: Vec<String>,
     pub sha256: String,
     #[serde(skip)]
@@ -74,13 +109,33 @@ pub struct DownloadEntry {
 
 fn name_from_url(url: &Url) -> String {
     url.path_segments()
-        .and_then(|mut s| s.rfind(|p| !p.is_empty()).map(store::urlencoding_decode))
+        .and_then(|mut s| s.rfind(|p| !p.is_empty()).map(|p| store::safe_file_name(&store::urlencoding_decode(p))))
         .filter(|n| n != "download")
         .unwrap_or_else(|| url.host_str().unwrap_or("Download").to_string())
 }
 
+/// Download-Liste für die Leiste. Die steckt in fremden Webseiten, deshalb nur das Nötigste und ohne Benutzerordner.
 fn downloads_json(app: &AppHandle) -> String {
-    serde_json::to_string(&*app.state::<AppState>().downloads.lock().unwrap()).unwrap_or_else(|_| "[]".into())
+    let list: Vec<_> = app
+        .state::<AppState>()
+        .downloads
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|d| serde_json::json!({ "name": d.name, "status": d.status, "message": crate::anon::anonymize(&d.message) }))
+        .collect();
+    serde_json::to_string(&list).unwrap_or_else(|_| "[]".into())
+}
+
+/// Läuft oder wartet schon so viel, dass kein weiterer Download aus dem Browserfenster angenommen wird?
+fn too_many(app: &AppHandle) -> bool {
+    let state = app.state::<AppState>();
+    let running = state.downloads.lock().unwrap().iter().filter(|d| d.status == DlStatus::Running).count();
+    let n = running + state.quarantine.lock().unwrap().len();
+    if n >= MAX_RUNNING {
+        log::warn!("Download abgelehnt, es laufen oder warten schon {n}");
+    }
+    n >= MAX_RUNNING
 }
 
 /// Browserleiste und Hauptfenster über den neuen Stand informieren.
@@ -95,8 +150,10 @@ fn dl_start(app: &AppHandle, name: String, resource_id: Option<u64>) -> u64 {
     log::info!("Download gestartet: {name}");
     let state = app.state::<AppState>();
     let id = {
+        // Fortlaufend, auch wenn die Liste geleert wird: Wartende Downloads werden über die ID bestätigt
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+        let id = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let mut list = state.downloads.lock().unwrap();
-        let id = list.last().map(|d| d.id + 1).unwrap_or(1);
         list.push(DownloadEntry { id, name, status: DlStatus::Running, message: String::new(), started_at: store::now(), resource_id });
         id
     };
@@ -268,24 +325,27 @@ fn toolbar_js() -> String {
     }});
     render();
   }}
-  window.__bmmUpdate = function (labels, marks, downloads) {{ L = labels; B = marks || []; D = downloads || []; mount(); render(); }};
-  window.__bmmDownloads = function (downloads) {{
+  // Feste Funktionen: Die Seite soll sie nicht gegen eigene austauschen können
+  function api(name, fn) {{ Object.defineProperty(window, name, {{ value: fn, writable: false, configurable: false }}); }}
+  api('__bmmUpdate', function (labels, marks, downloads) {{ L = labels; B = marks || []; D = downloads || []; mount(); render(); }});
+  api('__bmmDownloads', function (downloads) {{
     function errs(list) {{ return list.filter(function (d) {{ return d.status === 'error' || d.status === 'blocked'; }}).length; }}
     var more = errs(downloads || []) > errs(D);
     D = downloads || [];
     if (more) open = 'dl'; // neuer Fehler: Liste aufklappen, damit man ihn nicht verpasst
     mount(); render();
-  }};
-  window.__bmmToast = function (msg, ok) {{
+  }});
+  var toastTimer;
+  api('__bmmToast', function (msg, ok) {{
     mount();
     var t = document.getElementById('__bmm_toast');
     if (!t) return;
     t.textContent = msg;
     t.style.borderColor = ok === false ? 'rgba(255,138,122,.7)' : ok === true ? 'rgba(78,230,165,.7)' : 'rgba(255,255,255,.25)';
     t.style.display = 'block';
-    clearTimeout(window.__bmmT);
-    window.__bmmT = setTimeout(function () {{ t.style.display = 'none'; }}, ok === undefined ? 60000 : 6000);
-  }};
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () {{ t.style.display = 'none'; }}, ok === undefined ? 60000 : 6000);
+  }});
   // Neue Tabs/Popups gibt es in diesem Fenster nicht: alles im selben Fenster öffnen.
   // (Datei-Hoster öffnen Downloads und externe Seiten gern mit target="_blank" oder window.open.)
   document.addEventListener('click', function (e) {{
@@ -306,18 +366,17 @@ fn toolbar_js() -> String {
 }})();"#,
         labels = labels_json(),
         beamng = BEAMNG_START,
-        close = CLOSE_URL,
-        bm_add = BOOKMARK_ADD_URL,
-        bm_remove = BOOKMARK_REMOVE_URL,
-        dl_clear = DOWNLOADS_CLEAR_URL,
+        close = format_args!("{}close", action_base()),
+        bm_add = format_args!("{}bookmark/add", action_base()),
+        bm_remove = format_args!("{}bookmark/remove", action_base()),
+        dl_clear = format_args!("{}downloads/clear", action_base()),
     )
 }
 
 /// Lesezeichen-Klick in der Leiste: speichern/entfernen, Leiste und Hauptfenster aktualisieren.
-fn handle_bookmark(app: &AppHandle, url: &Url) {
+fn handle_bookmark(app: &AppHandle, url: &Url, adding: bool) {
     let q = |k: &str| url.query_pairs().find(|(n, _)| n == k).map(|(_, v)| v.into_owned());
     let Some(target) = q("u") else { return };
-    let adding = url.as_str().starts_with(BOOKMARK_ADD_URL);
     let res = if adding {
         match bookmarks::normalize_url(&target) {
             Some(u) => bookmarks::add(app, &u, q("t").as_deref()),
@@ -347,16 +406,36 @@ fn notify(app: &AppHandle, ok: Option<bool>, msg: &str) {
             Some(false) => "false",
             None => "undefined",
         };
-        let _ = w.eval(format!("window.__bmmToast && window.__bmmToast({}, {ok_js})", serde_json::to_string(msg).unwrap()));
+        let _ = w.eval(format!("window.__bmmToast && window.__bmmToast({}, {ok_js})", serde_json::to_string(&crate::anon::anonymize(msg)).unwrap()));
     }
     if ok.is_none() {
         let _ = app.emit_to("main", "store-progress", msg);
     }
 }
 
+/// Server, nach dem gefragt werden muss. `None`: Die Datei kommt verschlüsselt direkt von beamng.com.
+/// Es zählt nur die Adresse der Datei, nicht die Seite, auf der der Link stand.
+fn foreign_source(url: &Url) -> Option<String> {
+    let trusted = url.scheme() == "https" && store::origin_of(url) == store::Origin::Beamng;
+    (!trusted).then(|| url.host_str().unwrap_or("?").to_string())
+}
+
+/// Download zurückhalten und im Hauptfenster fragen. Nicht im Browserfenster: Dort könnte die Seite selbst zustimmen.
+fn hold(app: &AppHandle, q: Quarantined, msg: &str) {
+    let (id, name) = (q.id, q.name.clone());
+    app.state::<AppState>().quarantine.lock().unwrap().push(q);
+    dl_finish(app, id, DlStatus::Blocked, Some(name), msg.into());
+    notify(app, Some(false), msg);
+    let _ = app.emit_to("main", "quarantine-changed", ());
+    if let Some(m) = app.get_webview_window("main") {
+        let _ = m.unminimize();
+        let _ = m.set_focus();
+    }
+}
+
 /// Heruntergeladene Datei installieren (ins erste Ziel, dann in die weiteren kopieren),
 /// Herkunft merken, alle informieren.
-pub(crate) fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folders: Vec<PathBuf>, force: bool) {
+pub(crate) fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String), String>, req_url: &Url, page: Option<Url>, mods_folders: Vec<PathBuf>, approved: Approved) {
     let Some(first) = mods_folders.first().cloned() else { return };
     let dl_name = result.as_ref().ok().map(|(_, n)| n.clone());
     let folder = first.to_string_lossy().into_owned();
@@ -367,16 +446,23 @@ pub(crate) fn finish(app: &AppHandle, id: u64, result: Result<(PathBuf, String),
         }
     }
     let installed = result.and_then(|(file, name)| {
-        let files = match store::install_file_checked(&file, &first, &name, force)? {
+        let held = |file, source, executables, sha256| Quarantined { id, name: name.clone(), source, executables, sha256, file, req_url: Some(req_url.clone()), page: page.clone(), mods_folders: mods_folders.clone() };
+        // Was gar keine Zip ist, wird unten ohnehin abgelehnt, da lohnt keine Frage
+        if approved < Approved::Source
+            && let Some(host) = foreign_source(req_url)
+            && store::is_zip(&file)
+            && settings::load(app).ask_other_sites
+        {
+            let msg = format!("{} {host}. {}", t("Noch nicht installiert, kommt von", "Not installed yet, comes from"), t("Bitte im Hauptfenster bestätigen.", "Please confirm in the main window."));
+            hold(app, held(file, Some(host), vec![], String::new()), &msg);
+            return Err(String::new());
+        }
+        let files = match store::install_file_checked(&file, &first, &name, approved == Approved::Programs)? {
             store::Install::Done(f) => f,
             store::Install::Blocked(executables) => {
                 let sha256 = crate::security::sha256_file(&file).unwrap_or_default();
-                let q = Quarantined { id, name: name.clone(), executables: executables.clone(), sha256, file, req_url: Some(req_url.clone()), page: page.clone(), mods_folders: mods_folders.clone() };
-                app.state::<AppState>().quarantine.lock().unwrap().push(q);
-                let msg = store::blocked_message(&executables);
-                dl_finish(app, id, DlStatus::Blocked, Some(name), msg.clone());
-                notify(app, Some(false), &format!("{msg} {}", t("Entscheide im Hauptfenster, ob er trotzdem installiert wird.", "Decide in the main window whether to install it anyway.")));
-                let _ = app.emit_to("main", "quarantine-changed", ());
+                let msg = format!("{} {}", store::blocked_message(&executables), t("Entscheide im Hauptfenster, ob er trotzdem installiert wird.", "Decide in the main window whether to install it anyway."));
+                hold(app, held(file, None, executables, sha256), &msg);
                 return Err(String::new());
             }
         };
@@ -428,7 +514,7 @@ pub fn set_targets(app: &AppHandle, mods_folders: Vec<PathBuf>) {
 /// Fall 1: selbst herunterladen (läuft in eigenem Thread).
 fn fetch_ourselves(app: AppHandle, url: Url) {
     let mods_folders = target(&app);
-    if mods_folders.is_empty() {
+    if mods_folders.is_empty() || too_many(&app) {
         return;
     }
     let page = app.state::<AppState>().page.lock().unwrap().clone();
@@ -436,7 +522,7 @@ fn fetch_ourselves(app: AppHandle, url: Url) {
         let id = dl_start(&app, name_from_url(&url), None);
         notify(&app, None, t("Lade herunter …", "Downloading …"));
         let res = tmp_dir(&app).and_then(|dir| store::http().and_then(|c| store::download_url(&c, &url, page.as_ref(), &dir)));
-        finish(&app, id, res, &url, page, mods_folders, false);
+        finish(&app, id, res, &url, page, mods_folders, Approved::Nothing);
     });
 }
 
@@ -460,7 +546,7 @@ pub fn install_resource(app: AppHandle, resource_id: u64, title: String, mods_fo
             req_url = page.join(&format!("download?version={version}")).map_err(|e| e.to_string())?;
             store::download_beamng(&client, resource_id, version, &tmp_dir(&app)?)
         })();
-        finish(&app, id, res, &req_url, Some(page), mods_folders, false);
+        finish(&app, id, res, &req_url, Some(page), mods_folders, Approved::Nothing);
     });
 }
 
@@ -491,28 +577,32 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
             }
         })
         .on_navigation(move |url| {
-            if url.as_str().starts_with(DOWNLOADS_CLEAR_URL) {
-                nav_app.state::<AppState>().downloads.lock().unwrap().retain(|d| d.status == DlStatus::Running);
-                let app = nav_app.clone();
-                std::thread::spawn(move || downloads_changed(&app));
+            if let Some(action) = action_of(url) {
+                let (app, url) = (nav_app.clone(), url.clone());
+                match action {
+                    Some("downloads/clear") => {
+                        app.state::<AppState>().downloads.lock().unwrap().retain(|d| d.status == DlStatus::Running);
+                        std::thread::spawn(move || downloads_changed(&app));
+                    }
+                    Some(a @ ("bookmark/add" | "bookmark/remove")) => {
+                        let adding = a == "bookmark/add";
+                        std::thread::spawn(move || handle_bookmark(&app, &url, adding));
+                    }
+                    Some("close") => {
+                        std::thread::spawn(move || {
+                            if let Some(w) = app.get_webview_window(LABEL) {
+                                let _ = w.close();
+                            }
+                            if let Some(m) = app.get_webview_window("main") {
+                                let _ = m.set_focus();
+                            }
+                        });
+                    }
+                    _ => {}
+                }
                 return false;
             }
-            if url.as_str().starts_with(BOOKMARK_ADD_URL) || url.as_str().starts_with(BOOKMARK_REMOVE_URL) {
-                let app = nav_app.clone();
-                let url = url.clone();
-                std::thread::spawn(move || handle_bookmark(&app, &url));
-                return false;
-            }
-            if url.as_str().starts_with(CLOSE_URL) {
-                let app = nav_app.clone();
-                std::thread::spawn(move || {
-                    if let Some(w) = app.get_webview_window(LABEL) {
-                        let _ = w.close();
-                    }
-                    if let Some(m) = app.get_webview_window("main") {
-                        let _ = m.set_focus();
-                    }
-                });
+            if !may_visit(url) {
                 return false;
             }
             if store::is_download_url(url) {
@@ -528,7 +618,7 @@ pub fn open(app: &AppHandle, start: Url, mods_folders: Vec<PathBuf>) -> Result<(
             // Neuer Tab / Popup -> im selben Fenster öffnen bzw. direkt herunterladen
             if store::is_download_url(&url) {
                 fetch_ourselves(new_app.clone(), url);
-            } else if matches!(url.scheme(), "http" | "https") {
+            } else if matches!(url.scheme(), "http" | "https") && may_visit(&url) {
                 let app = new_app.clone();
                 std::thread::spawn(move || {
                     if let Some(w) = app.get_webview_window(LABEL) {
@@ -551,7 +641,7 @@ pub fn handle_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
     match event {
         DownloadEvent::Requested { url, destination } => {
             let mods_folders = target(app);
-            if mods_folders.is_empty() {
+            if mods_folders.is_empty() || too_many(app) {
                 return false;
             }
             let Ok(dir) = tmp_dir(app) else { return false };
@@ -561,8 +651,9 @@ pub fn handle_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
                 .map(|f| f.to_string_lossy().into_owned())
                 .filter(|n| !n.is_empty())
                 .or_else(|| url.path_segments().and_then(|mut s| s.next_back().map(store::urlencoding_decode)))
+                .map(|n| store::safe_file_name(&n))
                 .unwrap_or_else(|| "download.zip".into());
-            let real = dir.join(format!("{}-{name}", store::now()));
+            let real = dir.join(format!("{}-{name}", store::unique_prefix()));
             // WebKitGTK (Linux) will eine file://-URI als Ziel, die anderen einen Pfad.
             *destination = if cfg!(target_os = "linux") {
                 Url::from_file_path(&real).map(|u| PathBuf::from(u.to_string())).unwrap_or(real.clone())
@@ -597,7 +688,7 @@ pub fn handle_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
                         .and_then(|dir| store::http().and_then(|c| store::download_url(&c, &p.url, p.page.as_ref(), &dir)))
                         .map_err(|e| format!("{} „{}“: {e}", t("Download fehlgeschlagen:", "Download failed:"), p.name))
                 };
-                finish(&app, p.id, res, &p.url, p.page, p.mods_folders, false);
+                finish(&app, p.id, res, &p.url, p.page, p.mods_folders, Approved::Nothing);
             });
             true
         }
@@ -605,19 +696,36 @@ pub fn handle_download(app: &AppHandle, event: DownloadEvent<'_>) -> bool {
     }
 }
 
-/// Gesperrten Download trotzdem installieren oder verwerfen.
-pub fn resolve_quarantine(app: &AppHandle, id: u64, install: bool) -> Result<(), String> {
-    let q = {
+/// Zurückgehaltenen Download installieren oder verwerfen. `remember`: künftig nicht mehr nach der Herkunft fragen.
+pub fn resolve_quarantine(app: &AppHandle, id: u64, install: bool, remember: bool) -> Result<(), String> {
+    let (q, more) = {
         let state = app.state::<AppState>();
         let mut list = state.quarantine.lock().unwrap();
         let pos = list.iter().position(|q| q.id == id).ok_or(t("Nicht mehr vorhanden.", "No longer available."))?;
-        list.remove(pos)
+        (list.remove(pos), !list.is_empty())
     };
     let _ = app.emit_to("main", "quarantine-changed", ());
     if install {
-        log::warn!("Download #{id} {}: trotz Warnung installiert (Nutzer bestätigt)", q.name);
+        let approved = match &q.source {
+            Some(host) => {
+                log::info!("Download #{id} {}: Herkunft {host} bestätigt (künftig nicht mehr fragen: {remember})", q.name);
+                if remember && let Err(e) = settings::set_ask_other_sites(app, false) {
+                    log::warn!("Einstellungen: {e}");
+                }
+                Approved::Source
+            }
+            None => {
+                log::warn!("Download #{id} {}: trotz Warnung installiert (Nutzer bestätigt)", q.name);
+                Approved::Programs
+            }
+        };
+        // Zurück zur Webseite, wenn nichts mehr zu entscheiden ist. Hält `finish` die Datei wegen
+        // enthaltener Programme erneut zurück, holt es das Hauptfenster wieder nach vorn.
+        if !more && let Some(w) = app.get_webview_window(LABEL) {
+            let _ = w.set_focus();
+        }
         let url = q.req_url.clone().unwrap_or_else(|| Url::parse("https://invalid/").unwrap());
-        finish(app, id, Ok((q.file, q.name)), &url, q.page, q.mods_folders, true);
+        finish(app, id, Ok((q.file, q.name)), &url, q.page, q.mods_folders, approved);
     } else {
         log::info!("Download #{id} {}: verworfen", q.name);
         let _ = std::fs::remove_file(&q.file);
@@ -628,10 +736,37 @@ pub fn resolve_quarantine(app: &AppHandle, id: u64, install: bool) -> Result<(),
 
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_toolbar_triggers_actions() {
+        let u = |s: &str| Url::parse(s).unwrap();
+        assert_eq!(action_of(&u(&format!("{}bookmark/add?u=x", action_base()))), Some(Some("bookmark/add")));
+        assert_eq!(action_of(&u("https://bmm.invalid/close")), Some(None));
+        assert_eq!(action_of(&u("https://example.com/close")), None);
+    }
+
+    #[test]
+    fn asks_for_everything_but_beamng() {
+        let s = |u: &str| foreign_source(&Url::parse(u).unwrap());
+        assert_eq!(s("https://www.beamng.com/resources/1/download?version=2"), None);
+        assert_eq!(s("https://mods.example.net/a.zip").as_deref(), Some("mods.example.net"));
+        assert_eq!(s("https://beamng.com.example.net/a.zip").as_deref(), Some("beamng.com.example.net"));
+        assert_eq!(s("http://www.beamng.com/resources/1/download").as_deref(), Some("www.beamng.com"));
+        assert!(Approved::Nothing < Approved::Source && Approved::Source < Approved::Programs);
+    }
+
+    #[test]
+    fn web_pages_stay_on_the_web() {
+        let ok = |s: &str| may_visit(&Url::parse(s).unwrap());
+        assert!(ok("https://www.beamng.com/resources/") && ok("http://localhost:8080/") && ok("about:blank") && ok("blob:https://a.example/1"));
+        assert!(!ok("tauri://localhost/") && !ok("asset://localhost/x") && !ok("http://tauri.localhost/") && !ok("http://ipc.localhost./") && !ok("file:///etc/passwd"));
+    }
+
     #[test]
     fn toolbar_script_is_generated() {
-        let js = super::toolbar_js();
-        assert!(js.contains("__bmmToast") && js.contains(super::CLOSE_URL));
+        let js = toolbar_js();
+        assert!(js.contains("__bmmToast") && js.contains(&format!("{}close", action_base())));
         if let Ok(p) = std::env::var("BMM_DUMP_TOOLBAR") {
             std::fs::write(p, js).unwrap();
         }

@@ -20,6 +20,8 @@ use zip::CompressionMethod;
 const MARKER: &str = "bmm-backup.json";
 const META: &str = "bmm-meta.json";
 const ALIASES: &str = "bmm-aliases.json";
+/// Obergrenze für die JSON-Dateien im Backup, die komplett in den Speicher gelesen werden
+const MAX_JSON: u64 = 64 * 1024 * 1024;
 
 /// Dateien, die nicht ins Backup gehören (temporär oder von uns erzeugt).
 fn skip(rel: &str) -> bool {
@@ -100,9 +102,9 @@ pub struct Imported {
 fn read_json<T: serde::de::DeserializeOwned + Default>(zip: &mut zip::ZipArchive<fs::File>, name: &str) -> T {
     zip.by_name(name)
         .ok()
-        .and_then(|mut f| {
+        .and_then(|f| {
             let mut s = String::new();
-            f.read_to_string(&mut s).ok()?;
+            f.take(MAX_JSON).read_to_string(&mut s).ok()?;
             serde_json::from_str(&s).ok()
         })
         .unwrap_or_default()
@@ -114,10 +116,16 @@ pub fn import(mods_folder: &Path, src: &Path, progress: impl Fn(u64, u64)) -> Re
     if zip.by_name(MARKER).is_err() {
         return Err(t("Das ist kein Backup dieser App (bmm-backup.json fehlt).", "This is not a backup of this app (bmm-backup.json missing).").into());
     }
-    let meta: HashMap<String, ModMeta> = read_json(&mut zip, META);
-    let aliases: HashMap<String, String> = read_json(&mut zip, ALIASES);
+    let mut meta: HashMap<String, ModMeta> = read_json(&mut zip, META);
+    let mut aliases: HashMap<String, String> = read_json(&mut zip, ALIASES);
+    // Die Notizen gehören zu Dateien im Mod-Ordner, Pfade haben darin nichts verloren
+    meta.retain(|k, _| store::is_plain_name(k));
+    aliases.retain(|k, _| store::is_plain_name(k));
 
-    let total: u64 = (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|e| e.size())).sum();
+    let total: u64 = (0..zip.len()).filter_map(|i| zip.by_index_raw(i).ok().map(|e| e.size())).fold(0, u64::saturating_add);
+    if crate::security::is_zip_bomb(total, fs::metadata(src).map(|m| m.len()).unwrap_or(0)) {
+        return Err(crate::security::zip_bomb_message());
+    }
     fs::create_dir_all(mods_folder).map_err(|e| e.to_string())?;
     let mut done = 0u64;
     let mut count = 0;
@@ -132,7 +140,7 @@ pub fn import(mods_folder: &Path, src: &Path, progress: impl Fn(u64, u64)) -> Re
         }
         if rel == Path::new("db.json") {
             let mut s = String::new();
-            entry.read_to_string(&mut s).map_err(|e| e.to_string())?;
+            entry.take(MAX_JSON).read_to_string(&mut s).map_err(|e| e.to_string())?;
             backup_db = serde_json::from_str(&s).ok();
             continue;
         }
@@ -170,6 +178,28 @@ pub fn import(mods_folder: &Path, src: &Path, progress: impl Fn(u64, u64)) -> Re
 mod tests {
     use super::*;
     use std::fs::{create_dir_all, write};
+
+    #[test]
+    fn import_drops_notes_with_paths() {
+        let t = tempfile::tempdir().unwrap();
+        let file = t.path().join("b.zip");
+        let note = r#"{"origin":"beamng","pageUrl":null,"resourceId":1,"versionId":1,"installedAt":1}"#;
+        let mut w = zip::ZipWriter::new(fs::File::create(&file).unwrap());
+        for (n, body) in [
+            (MARKER, "{}".to_string()),
+            (META, format!(r#"{{"ok.zip":{note},"../../x":{note},"/etc/x":{note}}}"#)),
+            (ALIASES, r#"{"ok.zip":"Ok","../x":"X"}"#.to_string()),
+            ("mods/ok.zip", "x".to_string()),
+        ] {
+            w.start_file(n, SimpleFileOptions::default()).unwrap();
+            w.write_all(body.as_bytes()).unwrap();
+        }
+        w.finish().unwrap();
+        let imp = import(&t.path().join("mods"), &file, |_, _| {}).unwrap();
+        assert_eq!(imp.files, 1);
+        assert_eq!(imp.meta.keys().collect::<Vec<_>>(), ["ok.zip"]);
+        assert_eq!(imp.aliases.keys().collect::<Vec<_>>(), ["ok.zip"]);
+    }
 
     #[test]
     fn export_then_import_roundtrip() {
