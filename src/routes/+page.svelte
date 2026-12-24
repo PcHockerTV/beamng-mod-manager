@@ -12,7 +12,7 @@
     findProblems, getIgnored, setIgnored, type Problem,
     logMessage, openLogFolder, scanCleanup, runCleanup, type CleanupItem, type CleanupCategory,
     getQuarantine, resolveQuarantine, onQuarantineChanged, virusTotal, virusTotalHash, type Quarantined,
-    indexKeyStatus, setIndexKey, openIndexKeyPage, type IndexKeyStatus, indexList, indexDetail, installResource, type IndexMod, type IndexPage, type IndexDetail, type IndexSort,
+    indexKeyStatus, setIndexKey, openIndexLink, type IndexKeyStatus, indexList, indexDetail, installResource, type IndexMod, type IndexPage, type IndexDetail, type IndexSort,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
   import { t, hasKey, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
@@ -1172,11 +1172,19 @@
     {:else if tab === "index"}
       {#if !idxOk || idxInfo}
         <div class="idx-intro">
+          <div class="idx-intro-text">
           <h3>{t("idxIntroTitle")}</h3>
           <p>{t("idxIntro", { host: INDEX_HOST })}</p>
+          <div class="idx-author">
+            <span class="idx-avatar" aria-hidden="true">N</span>
+            <span class="idx-author-text"><b>Neon</b><span class="muted small">{t("idxAuthorSub")}</span></span>
+            <button class="ghost small-btn" onclick={() => openIndexLink("author").catch(fail)}>GitHub ↗</button>
+            <button class="ghost small-btn" onclick={() => openIndexLink("project").catch(fail)}>{t("idxAuthorProject")} ↗</button>
+          </div>
           <h3>{t("idxIntroLimitTitle")}</h3>
           <p>{t("idxIntroLimit")}{#if idxKey?.shared}{" "}{t("idxIntroShared")}{/if}</p>
           <p>{t("idxIntroKey")}</p>
+          </div>
           <div class="idx-intro-actions">
             <button class="primary" onclick={acceptIndex}>{t("idxIntroOk")}</button>
             <button class="ghost" onclick={openKeySettings}>{t("idxIntroKeyBtn")}</button>
@@ -1674,7 +1682,7 @@
           <form class="key-row" onsubmit={(e) => (e.preventDefault(), saveIndexKey(idxKeyInput))}>
             <input class="search url" type="password" autocomplete="off" spellcheck="false" placeholder={t("idxKeyPlaceholder")} aria-label={t("idxKey")} bind:value={idxKeyInput} />
             <button class="ghost" disabled={idxKeyBusy || !idxKeyInput.trim()}>{idxKeyBusy ? t("idxKeyChecking") : t("idxKeySave")}</button>
-            <button type="button" class="ghost" onclick={() => openIndexKeyPage().catch(fail)}>{t("idxKeyGet")} ↗</button>
+            <button type="button" class="ghost" onclick={() => openIndexLink("keys").catch(fail)}>{t("idxKeyGet")} ↗</button>
           </form>
         {/if}
         {#if idxKeyError}<p class="warn small">{idxKeyError}</p>{/if}
@@ -1892,10 +1900,14 @@
   .store-btn.current { background: rgba(255, 255, 255, 0.16); border-color: var(--edge); }
   .key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
   .key-row .search { flex: 1; min-width: 160px; }
-  .idx-intro { max-width: 620px; margin: 12px 6px; line-height: 1.5; overflow-y: auto; }
+  .idx-intro { max-width: 760px; margin: 12px 6px 0; line-height: 1.5; min-height: 0; display: flex; flex-direction: column; }
+  .idx-intro-text { overflow-y: auto; min-height: 0; }
   .idx-intro h3 { margin: 0; }
   .idx-intro p { margin: 6px 0 14px; }
-  .idx-intro-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 18px 0 4px; }
+  .idx-author { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin: 0 0 18px; padding: 10px 14px; border-radius: 14px; background: rgba(124, 196, 255, 0.12); border: 1px solid rgba(124, 196, 255, 0.4); }
+  .idx-avatar { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-weight: 700; background: linear-gradient(135deg, #4f7cff, #2fd3a6); }
+  .idx-author-text { display: flex; flex-direction: column; flex: 1; min-width: 180px; line-height: 1.3; }
+  .idx-intro-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 0; }
   .idx-list { flex: 1; transition: opacity 0.2s; }
   .idx-list.stale { opacity: 0.5; }
   .idx-thumb { padding: 0; border: none; cursor: pointer; }

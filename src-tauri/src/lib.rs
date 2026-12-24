@@ -469,8 +469,8 @@ async fn set_index_key(app: tauri::AppHandle, key: Option<String>) -> Result<ind
 }
 
 #[tauri::command]
-async fn open_index_key_page() -> Result<(), String> {
-    tauri::async_runtime::spawn_blocking(|| launch::open_url(&index_api::key_page())).await.map_err(|e| e.to_string())?
+async fn open_index_link(link: index_api::Link) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || launch::open_url(&link.url())).await.map_err(|e| e.to_string())?
 }
 
 /// Mod aus der Übersicht installieren: Download direkt von beamng.com, danach derselbe Weg wie im Browserfenster.
@@ -934,7 +934,7 @@ pub fn run() {
             index_detail,
             index_key_status,
             set_index_key,
-            open_index_key_page,
+            open_index_link,
             install_resource,
             get_downloads,
             clear_downloads,

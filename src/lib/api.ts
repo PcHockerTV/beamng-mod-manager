@@ -321,9 +321,9 @@ export async function setIndexKey(key: string | null): Promise<IndexKeyStatus> {
   if (!inTauri) return (demoKey = { ...demoKey, own: key ? key.slice(-4) : null });
   return invoke("set_index_key", { key });
 }
-export async function openIndexKeyPage(): Promise<void> {
-  if (inTauri) await invoke("open_index_key_page");
-  else window.open("https://beamng-api.neondoesstuff.com/keys");
+/** Seite im normalen Browser öffnen; die Adressen stehen im Backend. */
+export async function openIndexLink(link: "keys" | "author" | "project"): Promise<void> {
+  if (inTauri) await invoke("open_index_link", { link });
 }
 export async function installResource(id: number, title: string, modsFolders: string[]): Promise<void> {
   if (inTauri) await invoke("install_resource", { id, title, modsFolders });

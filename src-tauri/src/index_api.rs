@@ -460,9 +460,26 @@ impl IndexApi {
     }
 }
 
-/// Seite des Betreibers, auf der es kostenlose Schlüssel gibt
-pub fn key_page() -> String {
-    format!("{BASE}/keys")
+/// Seiten rund um die API, die die Oberfläche im Browser öffnen darf.
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Link {
+    /// Hier gibt es kostenlose Schlüssel
+    Keys,
+    /// GitHub-Profil des Betreibers
+    Author,
+    /// Quelltext der API
+    Project,
+}
+
+impl Link {
+    pub fn url(self) -> String {
+        match self {
+            Link::Keys => format!("{BASE}/keys"),
+            Link::Author => "https://github.com/Neon727".into(),
+            Link::Project => "https://github.com/Neon727/BeamNG-Mod-Index-API".into(),
+        }
+    }
 }
 
 /// Zum Testen ohne echte API lässt sich in Debug-Builds eine andere Adresse setzen.
