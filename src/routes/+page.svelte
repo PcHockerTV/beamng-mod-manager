@@ -12,7 +12,7 @@
     findProblems, getIgnored, setIgnored, type Problem,
     logMessage, openLogFolder, scanCleanup, runCleanup, type CleanupItem, type CleanupCategory,
     getQuarantine, resolveQuarantine, onQuarantineChanged, virusTotal, virusTotalHash, type Quarantined,
-    indexList, indexDetail, installResource, type IndexMod, type IndexPage, type IndexDetail, type IndexSort,
+    indexKeyStatus, setIndexKey, openIndexKeyPage, type IndexKeyStatus, indexList, indexDetail, installResource, type IndexMod, type IndexPage, type IndexDetail, type IndexSort,
     type GameInstall, type ModInfo, type Conflict, type ModMeta, type UpdateInfo,
   } from "$lib/api";
   import { t, hasKey, lang, getPref, setPref, type LangPref } from "$lib/i18n.svelte";
@@ -285,6 +285,29 @@
 
   // ---- Einstellungen / Design ----
   let showSettings = $state(false);
+  let idxKey = $state<IndexKeyStatus | null>(null);
+  let idxKeyInput = $state("");
+  let idxKeyError = $state("");
+  let idxKeyBusy = $state(false);
+  $effect(() => {
+    if (!showSettings) return;
+    idxKeyInput = "";
+    idxKeyError = "";
+    indexKeyStatus().then((s) => (idxKey = s)).catch(fail);
+  });
+  async function saveIndexKey(key: string | null) {
+    if (idxKeyBusy) return;
+    idxKeyBusy = true;
+    idxKeyError = "";
+    try {
+      idxKey = await setIndexKey(key);
+      idxKeyInput = "";
+    } catch (e) {
+      idxKeyError = String(e);
+    } finally {
+      idxKeyBusy = false;
+    }
+  }
   let vpTick = $state(0);
   let vpTimer: ReturnType<typeof setTimeout> | undefined;
   function onWinResize() {
@@ -1621,6 +1644,26 @@
           </div>
         </div>
       {/if}
+      <div class="set-block">
+        <div class="set-label">
+          <span>{t("idxKey")}</span>
+          <span class="muted small">{t("idxKeySub")}{#if idxKey?.shared}{" "}{t("idxKeyShared")}{/if}</span>
+        </div>
+        {#if idxKey?.own}
+          <div class="key-row">
+            <span class="small" class:warn={idxKey.ownRejected}>{idxKey.ownRejected ? "⚠ " + t("idxKeyRejected", { k: idxKey.own }) : "✓ " + t("idxKeySet", { k: idxKey.own })}</span>
+            <button class="ghost small-btn" disabled={idxKeyBusy} onclick={() => saveIndexKey(null)}>{t("remove")}</button>
+          </div>
+        {/if}
+        {#if !idxKey?.own || idxKey.ownRejected}
+          <form class="key-row" onsubmit={(e) => (e.preventDefault(), saveIndexKey(idxKeyInput))}>
+            <input class="search url" type="password" autocomplete="off" spellcheck="false" placeholder={t("idxKeyPlaceholder")} aria-label={t("idxKey")} bind:value={idxKeyInput} />
+            <button class="ghost" disabled={idxKeyBusy || !idxKeyInput.trim()}>{idxKeyBusy ? t("idxKeyChecking") : t("idxKeySave")}</button>
+            <button type="button" class="ghost" onclick={() => openIndexKeyPage().catch(fail)}>{t("idxKeyGet")} ↗</button>
+          </form>
+        {/if}
+        {#if idxKeyError}<p class="warn small">{idxKeyError}</p>{/if}
+      </div>
       <div class="set-row">
         <div class="set-label">
           <span>{t("cleanup")}</span>
@@ -1832,6 +1875,8 @@
   .facts .file { font-family: ui-monospace, monospace; font-size: 0.8rem; }
 
   .store-btn.current { background: rgba(255, 255, 255, 0.16); border-color: var(--edge); }
+  .key-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+  .key-row .search { flex: 1; min-width: 160px; }
   .idx-intro { max-width: 560px; margin: 24px 6px; line-height: 1.5; }
   .idx-intro h3 { margin: 0; }
   .idx-list { flex: 1; transition: opacity 0.2s; }
