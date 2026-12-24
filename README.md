@@ -69,8 +69,10 @@ What changed in which version is in the [CHANGELOG](CHANGELOG.md).
 - **Browse repository (in the app):** search, categories and sorting come from the unofficial
   [BeamNG Mod Index API](https://github.com/Neon727/BeamNG-Mod-Index-API) by Neon727 (`beamng-api.neondoesstuff.com`).
   Its operator sees your IP address and search terms, so nothing is requested before you agree once. Answers are kept
-  in memory for an hour and the app stays below the API's limit of 15 requests per minute. Images and mod files are loaded
-  directly from beamng.com. "All" hides the roughly 21,000 Automation exports, they have their own category.
+  in memory for an hour and the app stays below the API's limit of 15 requests per minute and IP address. If you need more,
+  get a free key from the operator and enter it under Settings (120 per minute). It is stored only on your computer
+  (`<app data>/index-api-key`, unencrypted), is sent only to that API and never written to the log. Release builds can also contain a shared
+  key that is only used when the anonymous limit is reached. Images and mod files are loaded directly from beamng.com. "All" hides the roughly 21,000 Automation exports, they have their own category.
 - **Built-in browser:** "BeamNG repository" opens beamng.com in its own window, "Other website" asks for
   an address or a bookmark. The bar in that window has an address field and ☆ to bookmark pages
   (`<app data>/bookmarks.json`). Every download is intercepted, checked (must be a zip) and goes straight

@@ -70,8 +70,10 @@ Wurzelverzeichnis eines Mods (`info.json`, Readmes) und `mod_info/` zählen nich
 - **Repo durchsuchen (in der App):** Suche, Kategorien und Sortierung kommen aus der inoffiziellen
   [BeamNG Mod Index API](https://github.com/Neon727/BeamNG-Mod-Index-API) von Neon727 (`beamng-api.neondoesstuff.com`).
   Der Betreiber sieht deine IP-Adresse und Suchbegriffe, deshalb fragt die App erst an, wenn du einmal zugestimmt hast.
-  Antworten bleiben eine Stunde im Arbeitsspeicher, und die App bleibt unter dem Limit von 15 Anfragen pro Minute. Bilder und
-  Mod-Dateien lädt sie direkt von beamng.com. „Alle“ blendet die rund 21.000 Automation-Exporte aus, die haben eine eigene Kategorie.
+  Antworten bleiben eine Stunde im Arbeitsspeicher, und die App bleibt unter dem Limit von 15 Anfragen pro Minute und IP-Adresse.
+  Wem das nicht reicht: Beim Betreiber gibt es kostenlos einen Schlüssel, der in die Einstellungen kommt (120 pro Minute). Er liegt nur
+  auf deinem Rechner (`<App-Daten>/index-api-key`, unverschlüsselt), geht nur an diese API und kommt nie ins Log. Release-Versionen können zusätzlich einen
+  gemeinsamen Schlüssel enthalten, der nur einspringt, wenn das anonyme Limit erreicht ist. Bilder und Mod-Dateien lädt die App direkt von beamng.com. „Alle“ blendet die rund 21.000 Automation-Exporte aus, die haben eine eigene Kategorie.
 - **Eingebauter Browser:** „BeamNG-Repo“ öffnet beamng.com in einem eigenen Fenster, „Andere Website“
   fragt nach einer Adresse oder einem Lesezeichen. Die Leiste im Fenster hat ein Adressfeld und ☆ zum
   Merken von Seiten (`<App-Daten>/bookmarks.json`). Jeder Download wird abgefangen, geprüft (muss eine

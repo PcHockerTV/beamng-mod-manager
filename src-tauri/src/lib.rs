@@ -460,6 +460,24 @@ async fn index_detail(app: tauri::AppHandle, id: u64) -> Result<index_api::Index
         .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+fn index_key_status(app: tauri::AppHandle) -> index_api::KeyStatus {
+    app.state::<AppState>().index.key_status()
+}
+
+/// Eigenen API-Schlüssel prüfen und speichern; `None` entfernt ihn. Der Schlüssel kommt nie ins Log.
+#[tauri::command]
+async fn set_index_key(app: tauri::AppHandle, key: Option<String>) -> Result<index_api::KeyStatus, String> {
+    let what = if key.is_some() { "Mod-Index: eigenen API-Schlüssel speichern" } else { "Mod-Index: eigenen API-Schlüssel entfernen" };
+    let r = tauri::async_runtime::spawn_blocking(move || app.state::<AppState>().index.set_key(key.as_deref())).await.map_err(|e| e.to_string())?;
+    logged(what, r)
+}
+
+#[tauri::command]
+async fn open_index_link(link: index_api::Link) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || launch::open_url(&link.url())).await.map_err(|e| e.to_string())?
+}
+
 /// Mod aus der Übersicht installieren: Download direkt von beamng.com, danach derselbe Weg wie im Browserfenster.
 #[tauri::command]
 fn install_resource(app: tauri::AppHandle, id: u64, title: String, mods_folders: Vec<String>) {
@@ -875,6 +893,9 @@ pub fn run() {
                 sysinfo::System::long_os_version().unwrap_or_default(),
                 std::env::consts::ARCH
             );
+            if let Ok(dir) = app.path().app_data_dir() {
+                app.state::<AppState>().index.load_key(dir.join("index-api-key"));
+            }
             webkit::catch_downloads(app.handle());
             Ok(())
         })
@@ -932,6 +953,9 @@ pub fn run() {
             set_ignored,
             index_list,
             index_detail,
+            index_key_status,
+            set_index_key,
+            open_index_link,
             install_resource,
             get_downloads,
             clear_downloads,

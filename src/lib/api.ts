@@ -311,6 +311,20 @@ export async function indexDetail(id: number): Promise<IndexDetail> {
   if (!inTauri) return { id, repoId: null, version: "1.2", firstRelease: "2026-03-01T10:00:00+00:00", lastUpdate: "2026-11-20T10:00:00+00:00", rating: 4.6, ratingCount: 31, screenshots: [], tags: ["demo"] };
   return invoke("index_detail", { id });
 }
+/** Der Schlüssel selbst kommt nie zurück, `own` sind nur die letzten vier Zeichen. */
+export interface IndexKeyStatus { own: string | null; ownRejected: boolean; shared: boolean }
+let demoKey: IndexKeyStatus = { own: null, ownRejected: false, shared: false };
+export async function indexKeyStatus(): Promise<IndexKeyStatus> {
+  return inTauri ? invoke("index_key_status") : demoKey;
+}
+export async function setIndexKey(key: string | null): Promise<IndexKeyStatus> {
+  if (!inTauri) return (demoKey = { ...demoKey, own: key ? key.slice(-4) : null });
+  return invoke("set_index_key", { key });
+}
+/** Seite im normalen Browser öffnen; die Adressen stehen im Backend. */
+export async function openIndexLink(link: "keys" | "author" | "project"): Promise<void> {
+  if (inTauri) await invoke("open_index_link", { link });
+}
 export async function installResource(id: number, title: string, modsFolders: string[]): Promise<void> {
   if (inTauri) await invoke("install_resource", { id, title, modsFolders });
 }
